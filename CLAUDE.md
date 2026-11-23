@@ -13,6 +13,7 @@
 | Hysteria2 :39443/UDP | VPN-сервер, `hysteria-server.service` (официальный сервер) | `/etc/hysteria/config.yaml`, ставится `panel/hysteria-official.sh` |
 | Сторож «1 ключ = 1 устройство» | VPN-сервер, `device-guard.service` | `panel/device-guard.py status / events / unblock <имя>` |
 | Сторож здоровья | VPN-сервер, `vpn-watchdog.timer` раз в минуту | `panel/watchdog.py status / events` |
+| Уборщик диска | VPN-сервер, `vpn-janitor.timer` раз в сутки (04:30 МСК) | `panel/janitor.py status / run --dry-run`; он же держит журнал ≤ 500 МБ |
 | Зеркало подписок :8443 | VPN-сервер, `sub-mirror.service` (sub.mos8.online) | `panel/sub-mirror.py devices / reset / limit` |
 | AmneziaWG 3.1 | VPN-сервер, контейнер `awg31` (UDP 51260) | `awg31/*.sh` |
 | AmneziaWG 2.0 | контейнер `amnezia-awg2` — **выключен с 09.11.2026** (restart=no), не поднимать | все переведены на VLESS/Hysteria2; конфиги сохранены в `/opt/panel/backup/amnezia-awg2-*` |
@@ -87,6 +88,16 @@ Hysteria2 проверяет каждый вход через сторож: ес
 списки). События — в `/var/lib/vpn-watchdog/events.jsonl`, бот забирает их
 раз в минуту вместе с событиями сторожа устройств и пишет владельцу. Если
 VPN-сервер не отвечает по SSH 3 минуты, бот пишет об этом сам.
+
+## Уборщик диска и журнал
+
+Диск 9,8 ГБ. `panel/janitor.py run` раз в сутки удаляет старые ядра (оставляет
+работающее и самое новое), старые версии Claude CLI, кэш apt, старые
+ротированные логи и безымянные слои Docker. Освободил больше 200 МБ или диск
+и после уборки занят на 85%+ — событие боту. `janitor.py install` (повтор
+безопасен) ставит таймер и настройки журнала: `journalctl` ≤ 500 МБ, уровень
+info, без болтовни systemd о каждом входе бота по SSH (раньше 80 МБ в сутки);
+rsyslog выключен — всё смотреть в `journalctl`.
 
 Тарифа больше 843 МБ не будет — это решение владельца. Не предлагай его;
 если тесно, ищи, что съело память.

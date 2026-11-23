@@ -1888,10 +1888,11 @@ class Bot:
             wsince = max(wsince, float(ev.get("t", 0)))
         self.engine.state.update(guard_seen_ts=since, watch_seen_ts=wsince)
 
-    _WATCH_ICONS = {"restarted": "🛠", "recovered": "🟢", "down": "🔴", "tight": "⚠️", "oom": "⚠️"}
+    _WATCH_ICONS = {"restarted": "🛠", "recovered": "🟢", "down": "🔴", "tight": "⚠️", "oom": "⚠️",
+                   "cleaned": "🧹"}
     _WATCH_TITLES = {"restarted": "Починил сам", "recovered": "Снова работает",
                      "down": "Не могу починить", "tight": "VPN-серверу тесно",
-                     "oom": "Серверу не хватило памяти"}
+                     "oom": "Серверу не хватило памяти", "cleaned": "Уборка диска"}
 
     def watchdog_notify(self, ev: dict[str, Any]) -> None:
         kind = str(ev.get("kind", ""))

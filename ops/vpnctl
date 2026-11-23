@@ -53,6 +53,8 @@ cmd_status() {
     say "сторож здоровья (таймер $(systemctl is-active vpn-watchdog.timer 2>/dev/null || true))"
     "$PANEL/watchdog.py" status 2>&1 | sed 's/^/  /'
     "$PANEL/watchdog.py" events 2>&1 | tail -3 | sed 's/^/  /'
+    say "уборщик диска (таймер $(systemctl is-active vpn-janitor.timer 2>/dev/null || true))"
+    "$PANEL/janitor.py" status 2>&1 | sed 's/^/  /'
     code=$(curl -s -o /tmp/vpnctl-health.json -w '%{http_code}' --max-time 20 "https://$SUB_HOST/health" || echo 000)
     printf '  списки генератора: HTTP %s, %s\n' "$code" \
         "$(python3 -c 'import json;h=json.load(open("/tmp/vpnctl-health.json"));print("свежие" if h["ok"] else "ЗАПАСНЫЕ", "· доменов", h["domains"]["count"], "· сетей", h["cidr"]["count"], "· заблокированных .ru", h["blocked_ru"])' 2>/dev/null || echo '?')"
