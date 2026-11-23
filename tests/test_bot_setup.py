@@ -642,8 +642,9 @@ class SetupWizardTest(unittest.TestCase):
         self.assertIn("oleg-iphone", card)
         self.assertIn("340МБ", card, "не показан трафик")
         buttons = [d for _, d in self.h.tg.buttons()]
-        for target in ("vless:new", "vless:link", "vless:del"):
+        for target in ("vless:new", "vless:del"):
             self.assertIn(target, buttons)
+        self.assertNotIn("vless:link", buttons, "VLESS выключен — ссылку vless:// не предлагаем")
 
     LINK = ("vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443"
             "?type=tcp&security=reality&pbk=KEY&sni=www.example.com#oleg")
@@ -717,7 +718,7 @@ class SetupWizardTest(unittest.TestCase):
         self.assertIn("https://sub.example.com/sub/11111111-2222-3333-4444-555555555555",
                       caption, "в сообщении нет подписки для телефона")
         self.assertIn("https://sub.example.com/", caption, "нет ссылки на инструкцию")
-        self.assertIn("vless://", caption, "нет простой ссылки vless")
+        self.assertNotIn("vless://", caption, "VLESS выключен — ссылки vless:// людям не даём")
         self.assertIn("AmneziaWG", caption, "не сказано, чем открыть файл")
         self.assertIn("sing-box", caption, "не сказано, какое приложение ставить")
 
@@ -745,8 +746,8 @@ class SetupWizardTest(unittest.TestCase):
         self.assertTrue(any("client.py add oleg" in c for c in calls))
 
     def test_подпись_к_файлу_влезает_в_предел_телеграма(self):
-        """У подписи к файлу предел 1024 символа. Длинная ссылка vless уедет
-        отдельным сообщением, но обрезанных ключей быть не должно."""
+        """У подписи к файлу предел 1024 символа, и обрезанных ключей быть не должно.
+        Длинная ссылка vless от панели в сообщение не попадает вовсе."""
         long_link = ("vless://11111111-2222-3333-4444-555555555555@"
                      "very-long-domain-name-for-this-vpn.example.com:443?" + "x=1&" * 120)
         self._bundle_ssh(**{"client.py add": long_link})
@@ -756,10 +757,9 @@ class SetupWizardTest(unittest.TestCase):
         caption = self.h.tg.documents[-1]["caption"]
         self.assertLessEqual(len(caption), 1024, "подпись не влезет в Telegram")
         self.assertIn("sub/11111111-2222-3333-4444-555555555555", caption)
-        self.assertNotIn("very-long-domain-name", caption, "длинная ссылка не ушла из подписи")
-        self.assertTrue(self._wait(
-            lambda: "very-long-domain-name-for-this-vpn.example.com" in self.h.tg.all_visible()),
-            "длинная ссылка потерялась вместо отдельного сообщения")
+        self.assertNotIn("very-long-domain-name", caption, "ссылка vless попала в подпись")
+        self.assertNotIn("vless://", self.h.tg.all_visible().split("Ваш личный VPN", 1)[-1],
+                         "ссылка vless ушла человеку отдельным сообщением")
 
     def test_ключ_не_доехавший_до_ядра_виден_и_лечится(self):
         """Клиент есть в панели, но ядро его не знает — снаружи это timeout.

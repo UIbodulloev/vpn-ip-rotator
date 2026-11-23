@@ -53,7 +53,11 @@ DEFAULTS: dict[str, Any] = {
     "prefer_direct": False,          # true — если агент стоит НЕ в РФ и релей не нужен
     "vpn": {
         "domain": "example.com",
-        "probe_port": 443,           # рабочий порт (Reality)
+        "probe_port": 443,           # TCP-порт, если UDP-проба выключена (udp_probe_port = 0)
+        # Рабочий канал — UDP: VLESS на 443 выключен, все на Hysteria2/AmneziaWG.
+        # Отвечает panel/udp-probe.py. Не из config.toml намеренно: там у старых
+        # установок стоит probe_port = 443, который теперь всегда закрыт.
+        "udp_probe_port": 39444,
         "control_port": 22,          # контрольный порт, чтобы отличить блок IP от блока порта
         "udp_port": 0,               # 0 — не проверять
         "update_aaaa": True,

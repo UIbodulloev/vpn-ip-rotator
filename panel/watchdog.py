@@ -39,7 +39,7 @@ EVENTS_FILE = STATE_DIR / "events.jsonl"
 GUARD_ENV = Path("/opt/panel/device-guard.env")
 HEALTH_URL = "https://origin.mos8.online/health"
 
-UNITS = ["docker", "hysteria-server", "device-guard", "sub-mirror"]
+UNITS = ["docker", "hysteria-server", "device-guard", "sub-mirror", "udp-probe"]
 # amnezia-awg2 (AmneziaWG 2.0 из приложения Amnezia) выключен намеренно
 # 09.11.2026: все переведены на VLESS/Hysteria2. Сторож его не поднимает.
 # Вернуть: docker update --restart=always amnezia-awg2 && docker start amnezia-awg2

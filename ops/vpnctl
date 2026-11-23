@@ -40,7 +40,7 @@ pushed() {
 
 cmd_status() {
     say "VPN-сервер"
-    for unit in hysteria-server device-guard sub-mirror p2p-block docker; do
+    for unit in hysteria-server device-guard sub-mirror udp-probe p2p-block docker; do
         printf '  %-16s %s\n' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || true)"
     done
     printf '  %-16s %s\n' "3x-ui" "$(docker inspect -f '{{.State.Status}}' 3x-ui 2>/dev/null || echo нет)"

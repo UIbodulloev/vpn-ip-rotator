@@ -74,7 +74,7 @@ COMMANDS = [
     ("server", "управление сервером: питание, хранение, контейнеры"),
     ("settings", "настройки: автоматика, хранение, доступы"),
     ("awg", "AmneziaWG 3.1: конфиги для роутеров"),
-    ("vless", "VLESS Reality: ссылки для телефонов"),
+    ("vless", "ключи для телефонов: подписка Hysteria2"),
     ("status", "адрес, состояние сервера, последние пробы"),
     ("probe", "проверить доступность VPN прямо сейчас"),
     ("ip", "что у сервера и что стоит в DNS"),
@@ -649,7 +649,7 @@ class Bot:
             age = int(time.time() - (state["last_probe_ts"] or time.time()))
             checks = ui.table([
                 ("свой канал", ui.mark(probe.get("sanity"))),
-                (f"порт {self.cfg.get('vpn.probe_port')}", ui.mark(probe.get("work_port"))),
+                (probe.get("work_label") or f"порт {self.cfg.get('vpn.probe_port')}", ui.mark(probe.get("work_port"))),
                 (f"порт {self.cfg.get('vpn.control_port')}", ui.mark(probe.get("control_port"))),
             ])
             checks = ui.joined(
@@ -707,7 +707,7 @@ class Bot:
 
         checks = ui.table([
             ("свой канал", ui.mark(result.sanity)),
-            (f"порт {self.cfg.get('vpn.probe_port')}", ui.mark(result.work_port)),
+            (result.work_label or f"порт {self.cfg.get('vpn.probe_port')}", ui.mark(result.work_port)),
             (f"порт {self.cfg.get('vpn.control_port')}", ui.mark(result.control_port)),
             ("сервер", result.server_state or "—"),
         ] + ([("сессия Reality", ui.mark(result.reality))] if result.reality is not None else [])
@@ -1179,7 +1179,7 @@ class Bot:
             [{"text": "📸 Сделать Storage Template", "callback_data": "srv:ask:template"}],
             [{"text": "💾 Хранение: Backup и Template", "callback_data": "srv:storage"}],
             [{"text": "🔐 AmneziaWG 3.1 · роутеры", "callback_data": "awg:menu"}],
-            [{"text": "📱 VLESS Reality · телефоны", "callback_data": "vless:menu"}],
+            [{"text": "📱 Ключи · телефоны", "callback_data": "vless:menu"}],
             [{"text": "🆕 Поднять сервер из Storage Template", "callback_data": "srv:new"}],
             [{"text": "🐳 Контейнеры", "callback_data": "srv:docker"},
              {"text": "🔍 Протоколы", "callback_data": "srv:go:protocols"}],
@@ -1594,7 +1594,6 @@ class Bot:
             keyboard.append([{"text": "🔄 Применить конфиг к ядру", "callback_data": "vless:sync"}])
         if names:
             keyboard.append([{"text": "📤 Прислать ключи заново", "callback_data": "vless:sub"}])
-            keyboard.append([{"text": "🔗 Только ссылка vless://", "callback_data": "vless:link"}])
             keyboard.append([{"text": "📄 Профиль файлом", "callback_data": "vless:file"}])
             keyboard.append([{"text": "📵 Устройства", "callback_data": "vless:devices"}])
             keyboard.append([{"text": "🗑 Удалить", "callback_data": "vless:del"}])
@@ -1604,9 +1603,9 @@ class Bot:
         rows = shown
 
         self.show(ui.joined(
-            ui.title("VLESS Reality · мобильные", "📱"),
-            ui.esc(f"Порт 443 на {domain_of(self.cfg, self.secrets) or 'вашем домене'}, "
-                   "маскировка под обычный HTTPS."),
+            ui.title("Ключи · телефоны", "📱"),
+            ui.esc(f"Hysteria2 по UDP на {domain_of(self.cfg, self.secrets) or 'вашем домене'}. "
+                   "VLESS выключен 23.11.2026; ключи по-прежнему хранит панель 3X-UI."),
             ui.esc("«Выдать ссылку» присылает одно сообщение с одной ссылкой — "
                    "подпиской с белыми списками. Она привязывается к первому "
                    "устройству, на котором её установят."),
@@ -1912,7 +1911,7 @@ class Bot:
             ui.esc(f"Разрешено: {limit}. Одновременно работали из разных сетей "
                    "дольше полутора минут — это не смена Wi-Fi на LTE, а второе устройство."),
             ui.block([f"раньше всех: {owner}", f"лишние:      {others}"]),
-            ui.esc(f"Лишние отрезаны на {ev.get('minutes', 30)} мин — и по VLESS, и по "
+            ui.esc(f"Лишние отрезаны на {ev.get('minutes', 30)} мин в "
                    "Hysteria2. Хозяин ключа работает как работал.") if blocked else
             ui.note("Режим «только уведомлять»: никого не отрезали."),
         ]
@@ -1992,7 +1991,7 @@ class Bot:
         """
         self.send(ui.joined(
             ui.title(f"Выдать {name}", "🎁"),
-            ui.esc("Выпущу сразу два ключа: подписку для телефона (VLESS и Hysteria2) "
+            ui.esc("Выпущу сразу два ключа: подписку для телефона (Hysteria2) "
                    "и конфиг AmneziaWG 3.1 — запасным каналом и для роутера."),
             ui.esc("Выбор ниже касается только файла AmneziaWG: подписка российские "
                    "сайты мимо VPN пускает в любом случае."),
@@ -2010,7 +2009,7 @@ class Bot:
         """Выпуск. Пустой mode — только подписка, это режим по умолчанию;
         «full» или «split» — вместе с файлом AmneziaWG.
 
-        Ключ VLESS — первым: если на нём споткнёмся, отменять ещё нечего. Если
+        Ключ в панели — первым (он же пароль Hysteria2): если на нём споткнёмся, отменять ещё нечего. Если
         споткнётся AmneziaWG, ключ для телефона всё равно уедет человеку, а в
         чате будет сказано, чего не хватает.
         """
@@ -2019,14 +2018,14 @@ class Bot:
         if not base:
             return
         header = ui.title(f"Выдаю {name}", "🎁")
-        message_id = self.send(ui.joined(header, ui.note("выпускаю ключ VLESS…")))
+        message_id = self.send(ui.joined(header, ui.note("выпускаю ключ…")))
 
         def worker() -> None:
             try:
                 made = self._panel(f"add {name}")
                 if not made.ok or "vless://" not in made.out:
                     return self.edit(message_id, ui.joined(
-                        ui.title("Ключ VLESS не выпустился", ui.NO),
+                        ui.title("Ключ не выпустился", ui.NO),
                         ui.block([made.text(500)]),
                         ui.note("AmneziaWG не трогал: выпускать половину комплекта "
                                 "смысла нет.") if mode else "",
@@ -2061,7 +2060,8 @@ class Bot:
                     ui.joined(ui.title("AmneziaWG не выпустился", ui.WARN),
                               ui.block([trouble])) if trouble else "",
                 ))
-                self.send_bundle(base, name, uuid, "" if not mode else link, conf)
+                # Ссылку vless:// людям больше не даём: VLESS выключен.
+                self.send_bundle(base, name, uuid, "", conf)
             except Exception as exc:                           # noqa: BLE001
                 logger.exception("выдача не удалась")
                 self.edit(message_id, ui.joined(ui.title("Ошибка", ui.NO), ui.block([str(exc)])))
@@ -2207,9 +2207,6 @@ class Bot:
 
         def worker() -> None:
             try:
-                got = self._panel(f"link {name}")
-                link = next((l.strip() for l in got.out.splitlines()
-                             if l.strip().startswith("vless://")), "")
                 conf, _ = self._awg_conf(name)
                 self.send(ui.joined(
                     ui.title(f"Комплект · {name}", ui.YES),
@@ -2219,7 +2216,7 @@ class Bot:
                                          "в сообщении только ключи для телефона. "
                                          "Выпустить его: 🔐 AmneziaWG 3.1 → Выпустить конфиг."),
                 ))
-                self.send_bundle(base, name, uuid, link, conf)
+                self.send_bundle(base, name, uuid, "", conf)
             except Exception as exc:                           # noqa: BLE001
                 logger.exception("повторная отправка комплекта не удалась")
                 self.send(ui.joined(ui.title("Ошибка", ui.NO), ui.block([str(exc)])))

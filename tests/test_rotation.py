@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -30,6 +32,7 @@ CONFIG = """
 domain = "vpn.example.com"
 probe_port = 443
 control_port = 22
+udp_probe_port = 0
 
 [detector]
 interval_sec = 1
@@ -484,6 +487,42 @@ class CostsTest(unittest.TestCase):
         )
         self.assertTrue(any("203.0.113.99" in line.detail for line in result.lines),
                         "плавающий адрес не попал в расходы")
+
+
+class UdpProbeTest(unittest.TestCase):
+    """Бот и ответчик на сервере (panel/udp-probe.py) говорят на одном языке."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        import socket
+        import threading
+        spec = importlib.util.spec_from_file_location(
+            "udp_probe", Path(__file__).resolve().parent.parent / "panel" / "udp-probe.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind(("127.0.0.1", 0))
+            cls.port = s.getsockname()[1]
+        mod.PORT = cls.port
+        threading.Thread(target=mod.serve, daemon=True).start()
+        time.sleep(0.3)
+
+    def test_ответчик_отвечает_боту(self):
+        self.assertTrue(probes.udp_answers("127.0.0.1", self.port, 1.0))
+
+    def test_молчащий_порт_это_закрыто(self):
+        self.assertFalse(probes.udp_answers("127.0.0.1", self.port + 1 if self.port < 65535 else 1, 0.6))
+
+    def test_проба_по_udp_вместо_443(self):
+        cfg = {"detector": {"tcp_timeout_sec": 1.0, "sanity_targets": ["127.0.0.1:9"], "deep_probe": False},
+               "vpn": {"probe_port": 443, "control_port": 0, "udp_probe_port": self.port}}
+        prober = probes.Prober(cfg, lambda: "started")
+        with mock.patch.object(probes, "tcp_open", return_value=True):
+            result = prober.run("127.0.0.1")
+        self.assertTrue(result.work_port)
+        self.assertEqual(result.work_label, f"UDP {self.port}")
+        self.assertEqual(result.verdict, probes.OK)
 
 
 class VerdictTest(unittest.TestCase):

@@ -10,7 +10,7 @@
  *
  *   GET /                 страница с инструкцией для пользователя
  *   GET /sub/<uuid>       конфиг sing-box с белыми списками
- *   GET /vless/<uuid>     ссылка vless:// для Hiddify и v2rayNG
+ *   GET /vless/<uuid>     410: VLESS выключен 23.11.2026
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -209,45 +209,22 @@ function blockedInRu(blocked, ruDomains) {
   return [...out].sort();
 }
 
-/** Исходящие: Hysteria2 по UDP, VLESS по TCP и автоматический выбор между ними.
+/** Исходящие: только Hysteria2 по UDP.
  *
  *  У мобильных операторов в России душат длинные TCP-соединения к иностранным
- *  адресам — VLESS подключается и ползёт. UDP при этом проходит. Hysteria2 с
- *  обфускацией salamander выглядит как бесформенный UDP, поэтому идёт на полной
- *  скорости; VLESS остаётся на случай сетей, где режут наоборот — UDP.
- *
- *  Телефон выбирает сам: urltest пробует оба и берёт живой. Hysteria2 стоит
- *  первым, а tolerance большой — чтобы выбор не прыгал туда-сюда на мелкой
- *  разнице задержек.
+ *  адресам, а РКН блокировал TCP к адресу сервера целиком, пока UDP проходил.
+ *  Hysteria2 с обфускацией salamander выглядит как бесформенный UDP и идёт на
+ *  полной скорости. VLESS по TCP 443 был запасным каналом — выключен 23.11.2026
+ *  решением владельца: открытый TCP-порт и был тем, за что резали адрес.
+ *  Где UDP не проходит совсем — AmneziaWG 3.1 отдельным профилем.
  */
 function proxies(uuid, env) {
-  const vless = {
-    type: "vless",
-    tag: "vless",
-    server: env.VPN_HOST,
-    server_port: Number(env.VPN_PORT || 443),
-    uuid,
-    flow: "xtls-rprx-vision",
-    tls: {
-      enabled: true,
-      server_name: env.VPN_SNI,
-      utls: { enabled: true, fingerprint: env.VPN_FINGERPRINT || "chrome" },
-      reality: {
-        enabled: true,
-        public_key: env.VPN_PUBLIC_KEY,
-        short_id: env.VPN_SHORT_ID,
-      },
-    },
-  };
-  const direct = { type: "direct", tag: "direct" };
-
   if (!env.VPN_HY2_PORT || !env.VPN_HY2_OBFS) {
-    return [{ ...vless, tag: "proxy" }, direct];
+    throw new Error("не заданы VPN_HY2_PORT/VPN_HY2_OBFS — без Hysteria2 подписке нечего отдать");
   }
-
   const hy2 = {
     type: "hysteria2",
-    tag: "hysteria2",
+    tag: "proxy",
     server: env.VPN_HOST,
     server_port: Number(env.VPN_HY2_PORT),
     password: uuid,
@@ -265,46 +242,10 @@ function proxies(uuid, env) {
     hy2.up_mbps = Number(env.VPN_HY2_UP);
     hy2.down_mbps = Number(env.VPN_HY2_DOWN);
   }
-  // Основной Hysteria2, запасной VLESS — и переключение само, если основной умер.
-  //
-  // Голый urltest не годится: он выбирает по задержке, а задержка у задушенного
-  // VLESS как раз хорошая — оператор режет полосу, а не пинг (телефон мерил 48 мс
-  // у VLESS против 94 мс у Hysteria2 и уверенно выбирал худший канал). Проверка
-  // в sing-box — один крошечный HEAD-запрос, торможение после первых килобайт
-  // она не видит в принципе.
-  //
-  // Но у urltest есть свойство, которое делает из него «основной + запасной»:
-  // кандидаты перебираются по порядку, и следующий отбирает выбор, только если
-  // быстрее предыдущего больше чем на tolerance (protocol/group/urltest.go,
-  // Select). Hysteria2 стоит первым, tolerance — секунда: пока он отвечает,
-  // выбран он, каким бы быстрым ни казался VLESS. Перестал отвечать (оператор
-  // закрыл UDP) — его история стирается, и выбор уходит на VLESS. Вернётся
-  // Hysteria2 — телефон останется на VLESS до перезапуска VPN или до отказа
-  // VLESS: прыгать туда-сюда на живом канале хуже.
-  //
-  // Руками по-прежнему можно выбрать любой канал в «Группах» → proxy.
-  return [
-    { type: "selector", tag: "proxy", outbounds: ["auto", "hysteria2", "vless"], default: "auto" },
-    {
-      type: "urltest",
-      tag: "auto",
-      outbounds: ["hysteria2", "vless"],
-      url: "https://www.gstatic.com/generate_204",
-      interval: "1m",
-      tolerance: 1000,
-      // Сменился канал — рвём старые соединения, чтобы приложения сразу
-      // переподключились по живому, а не висели на умершем.
-      interrupt_exist_connections: true,
-    },
-    hy2,
-    vless,
-    direct,
-  ];
+  return [hy2, { type: "direct", tag: "direct" }];
 }
 
 function singboxConfig(uuid, env, ru) {
-  const host = env.VPN_HOST;
-  const port = Number(env.VPN_PORT || 443);
   // domain ловит само имя, domain_suffix — поддомены. Поля внутри одного
   // правила объединяются по «или», поэтому всё помещается в одно правило.
   const ruDomain = ru.domains;
@@ -428,21 +369,6 @@ function singboxConfig(uuid, env, ru) {
   };
 }
 
-function vlessLink(uuid, env, label) {
-  const q = new URLSearchParams({
-    type: "tcp",
-    security: "reality",
-    encryption: "none",
-    pbk: env.VPN_PUBLIC_KEY,
-    fp: env.VPN_FINGERPRINT || "chrome",
-    sni: env.VPN_SNI,
-    sid: env.VPN_SHORT_ID,
-    spx: "/",
-    flow: "xtls-rprx-vision",
-  });
-  return `vless://${uuid}@${env.VPN_HOST}:${env.VPN_PORT || 443}?${q}#${encodeURIComponent(label)}`;
-}
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -488,7 +414,9 @@ export default {
     }
 
     if (kind === "vless") {
-      return new Response(vlessLink(uuid.toLowerCase(), env, "VPN") + "\n", {
+      // VLESS выключен 23.11.2026. Старые ссылки получают понятный ответ.
+      return new Response("VLESS отключён. Используйте подписку sing-box (Hysteria2) или AmneziaWG.\n", {
+        status: 410,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
     }
@@ -708,10 +636,10 @@ function instructionPage(host) {
   </div>
   <div class="got">
     <div>
-      <b>Два канала связи</b>
-      <p>Основной — <b>Hysteria2</b>: быстрый и устойчивый на мобильном
-         интернете. Запасной — <b>VLESS</b>. Если оператор перекроет основной,
-         телефон сам перейдёт на запасной за минуту — ничего нажимать не нужно.</p>
+      <b>Быстрый канал Hysteria2</b>
+      <p>Устойчив на мобильном интернете: оператору трудно его распознать и
+         задушить. Если в какой-то сети он не подключается совсем, попросите
+         запасной профиль AmneziaWG у того, кто дал ссылку.</p>
     </div>
   </div>
   <div class="got">
@@ -766,14 +694,9 @@ function instructionPage(host) {
 
   <details>
     <summary>VPN включён, но сайты не открываются или всё медленно</summary>
-    <p>Если канал перекрыт полностью, телефон переключится сам. Но бывает,
-       что оператор канал не перекрывает, а душит по скорости — этого
-       автоматика не видит. Тогда переключите вручную: на главном экране
-       sing-box нажмите <b>Группы</b> (значок рядом с кнопкой остановки) и в
-       группе <b>proxy</b> выберите <b>vless</b>. Вернуть автоматику — выбрать
-       там же <b>auto</b>.</p>
-    <p>Не помогло — выключите и включите VPN, затем обновите профиль
-       стрелочкой. Если и это не помогло, напишите тому, кто дал ссылку.</p>
+    <p>Выключите и включите VPN, затем обновите профиль стрелочкой. Попробуйте
+       другую сеть (Wi-Fi вместо мобильного или наоборот): некоторые сети не
+       пропускают Hysteria2 — тогда поможет запасной профиль AmneziaWG. Если и это не помогло, напишите тому, кто дал ссылку.</p>
   </details>
 
   <details>
@@ -807,13 +730,6 @@ function instructionPage(host) {
        настройки. Не помогло — поставьте <b>Hiddify</b>: оно понимает ту же
        ссылку (+ → <b>Добавить из буфера обмена</b>). Текст ошибки пришлите
        тому, кто дал ссылку.</p>
-  </details>
-
-  <details>
-    <summary>Мне дали только ссылку vless://</summary>
-    <p>Это упрощённый вариант: работает в любом приложении (sing-box,
-       Hiddify, v2rayNG, v2RayTun), но через VPN идёт весь трафик, включая
-       банки. Чтобы российское шло напрямую, попросите ссылку на подписку.</p>
   </details>
 
   <div class="note warn">

@@ -16,7 +16,7 @@ from typing import Any, Callable
 from . import log, upcloud
 from .clouddns import Cloudflare
 from .config import Config, Secrets, domain_of, tuned
-from .probes import tcp_open
+from .probes import tcp_open, udp_answers
 from .state import State
 from .upcloud import UpCloud, UpCloudError
 
@@ -109,11 +109,12 @@ def update_dns(ctx: Ctx, ipv4: str, ipv6: str = "") -> list[str]:
 
 
 def wait_service(ctx: Ctx, ip: str) -> bool:
-    """Ждём, пока на новом адресе поднимется рабочий порт."""
+    """Ждём, пока на новом адресе поднимется рабочий канал."""
+    udp_port = int(ctx.cfg.get("vpn.udp_probe_port", 0) or 0)
     port = int(ctx.cfg.get("vpn.probe_port", 443))
     deadline = time.monotonic() + int(ctx.cfg.get("rotation.wait_service_sec", 240))
     while time.monotonic() < deadline:
-        if tcp_open(ip, port, 5.0):
+        if (udp_answers(ip, udp_port, 5.0) if udp_port else tcp_open(ip, port, 5.0)):
             return True
         time.sleep(5)
     return False

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import socket
 import subprocess
@@ -49,6 +50,34 @@ def tcp_open(host: str, port: int, timeout: float) -> bool:
         return False
 
 
+# Тот же обмен, что в panel/udp-probe.py: метка + 16 байт случайности, ответ —
+# другая метка + те же байты. Голый UDP иначе не проверить: закрытый порт молчит
+# так же, как открытый.
+UDP_ASK = b"MOS8?"
+UDP_ANSWER = b"MOS8!"
+
+
+def udp_answers(host: str, port: int, timeout: float) -> bool:
+    if not host or not port:
+        return False
+    nonce = os.urandom(16)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(max(timeout / 3, 0.2))
+            for _ in range(3):           # UDP теряется: три попытки, прежде чем решить
+                sock.sendto(UDP_ASK + nonce, (host, port))
+                try:
+                    data, _ = sock.recvfrom(64)
+                except OSError:
+                    continue
+                if data == UDP_ANSWER + nonce:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def _run(cmd: str, timeout: int) -> bool | None:
     """Внешняя проба уровня 2. None — проба не настроена."""
     if not cmd.strip():
@@ -74,6 +103,7 @@ class ProbeResult:
     ip: str = ""
     sanity: bool = False
     work_port: bool = False
+    work_label: str = ""                  # что проверялось как рабочий канал: «UDP 39444» / «TCP 443»
     control_port: bool | None = None      # None — контрольный порт отключён в конфиге
     udp_port: bool | None = None
     server_state: str = ""
@@ -94,7 +124,7 @@ class ProbeResult:
 
         parts = [
             f"канал {mark(self.sanity)}",
-            f"рабочий порт {mark(self.work_port)}",
+            f"рабочий {self.work_label or 'порт'} {mark(self.work_port)}",
             f"контрольный {mark(self.control_port)}",
             f"сервер {self.server_state or '?'}",
         ]
@@ -138,8 +168,14 @@ class Prober:
             logger.warning("не удалось получить состояние сервера: %s", exc)
             result.server_state = ""
 
-        # A и B — рабочий и контрольный порты.
-        result.work_port = tcp_open(ip, int(vpn["probe_port"]), timeout)
+        # A и B — рабочий канал и контрольный порт.
+        udp_probe = int(vpn.get("udp_probe_port") or 0)
+        if udp_probe:
+            result.work_port = udp_answers(ip, udp_probe, timeout)
+            result.work_label = f"UDP {udp_probe}"
+        else:
+            result.work_port = tcp_open(ip, int(vpn["probe_port"]), timeout)
+            result.work_label = f"TCP {vpn['probe_port']}"
         control_port = int(vpn["control_port"])
         result.control_port = tcp_open(ip, control_port, timeout) if control_port else None
         udp_port = int(vpn.get("udp_port") or 0)
@@ -147,7 +183,7 @@ class Prober:
             result.udp_port = None                     # UDP без обфускации не проверить, см. уровень 2
 
         # Уровень 2 — настоящая сессия. Запускается, только если TCP вообще открыт.
-        if det["deep_probe"] and result.work_port:
+        if det["deep_probe"] and result.work_port and not udp_probe:
             deep_timeout = int(det["deep_probe_timeout_sec"])
             result.reality = _run(det["reality_probe_cmd"], deep_timeout)
             result.awg = _run(det["awg_probe_cmd"], deep_timeout)
