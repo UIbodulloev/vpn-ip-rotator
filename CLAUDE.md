@@ -9,9 +9,10 @@
 | Что | Где | Как управлять |
 |---|---|---|
 | Рабочая копия репозитория | VPN-сервер, `/root/vpn-ip-rotator` | git; источник правды — GitHub `UIbodulloev/vpn-ip-rotator`, ветка `main` |
-| VLESS Reality :443/TCP | VPN-сервер, ядро xray в контейнере `3x-ui` | `panel/client.py`, панель на 127.0.0.1:2053 |
+| База ключей (бывший VLESS) | VPN-сервер, панель `3x-ui` на 127.0.0.1:2053 | `panel/client.py`. **VLESS выключен 23.11.2026**: inbound 443 слушает только 127.0.0.1 (`panel/vless-listen.sh status / local / public`), но остаётся — UUID в нём = пароль Hysteria2, из него ключи берут сторож и бот |
 | Hysteria2 :39443/UDP | VPN-сервер, `hysteria-server.service` (официальный сервер) | `/etc/hysteria/config.yaml`, ставится `panel/hysteria-official.sh` |
 | Сторож «1 ключ = 1 устройство» | VPN-сервер, `device-guard.service` | `panel/device-guard.py status / events / unblock <имя>` |
+| Ответчик UDP-пробы :39444 | VPN-сервер, `udp-probe.service` | `panel/udp-probe.py check [IP]`; по нему детектор бота видит, доходит ли UDP |
 | Сторож здоровья | VPN-сервер, `vpn-watchdog.timer` раз в минуту | `panel/watchdog.py status / events` |
 | Уборщик диска | VPN-сервер, `vpn-janitor.timer` раз в сутки (04:30 МСК) | `panel/janitor.py status / run --dry-run`; он же держит журнал ≤ 500 МБ |
 | Зеркало подписок :8443 | VPN-сервер, `sub-mirror.service` (sub.mos8.online) | `panel/sub-mirror.py devices / reset / limit` |
@@ -53,10 +54,9 @@ vpnctl bot-logs [N]  журнал бота
 
 - Телефон (sing-box) качает `https://sub.mos8.online:8443/sub/<UUID>`. Зеркало
   привязывает ссылку к устройству и отдаёт копию ответа воркера (кэш 1 час).
-- Воркер собирает конфиг sing-box: группа `auto` (urltest, Hysteria2 первым,
-  tolerance 1000 мс — держится за Hysteria2, пока он отвечает; умер —
-  уходит на VLESS), селектор `proxy` для ручного выбора, российское
-  напрямую, заблокированное в РФ (даже в .ru) — через VPN, QUIC — отказ с `no_drop`.
+- Воркер собирает конфиг sing-box: один исходящий `proxy` — Hysteria2 (VLESS
+  убран 23.11.2026; где UDP не проходит — запасной профиль AmneziaWG 3.1),
+  российское напрямую, заблокированное в РФ (даже в .ru) — через VPN, QUIC — отказ с `no_drop`.
 - Заблокированное: курируемые списки itdoginfo (Russia/inside) и antifilter
   community, из них берутся только домены, попадающие под «российское».
 - `https://origin.mos8.online/health` — состояние списков (live или fallback).
@@ -64,8 +64,17 @@ vpnctl bot-logs [N]  журнал бота
   IP-сети — с russia.iplist.opencck.org (кэш Cloudflare сутки), при сбое —
   `FALLBACK_DOMAINS`. Android-приложения банков и госсервисов — `BYPASS_APPS`
   (идут мимо VPN целиком). Новый банк — добавить пакет туда и `vpnctl ship`.
-- Параметры Reality и Hysteria2 воркер получает при выкатке из
-  `/opt/panel/reality-params.env` и `/opt/panel/hysteria2.env`.
+- Параметры воркер получает при выкатке из `/opt/panel/hysteria2.env`; из
+  `/opt/panel/reality-params.env` берётся только домен (HOST).
+
+## Детектор блокировок (бот)
+
+Раз в минуту с medbot: свой канал → UDP-проба на 39444 (рабочий канал) →
+TCP 22 (контрольный). UDP отвечает — всё в порядке, даже если TCP к адресу
+режут (так уже бывало, Hysteria2 при этом работал). UDP молчит, а 22 открыт —
+блок UDP, ротация не поможет, только сообщение. Молчат оба — блок адреса,
+ротация. Порт пробы — `vpn.udp_probe_port` (по умолчанию в коде, 0 — старая
+TCP-проба по `probe_port`).
 
 ## Сторож устройств
 
