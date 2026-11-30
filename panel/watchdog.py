@@ -7,6 +7,9 @@
     watchdog.py install              поставить таймер (один раз)
 
 Что делает каждую минуту:
+  * при нехватке памяти ядро убивает VPN последним (oom_score_adj -800 у
+    Hysteria2, 3x-ui, AmneziaWG, сторожа, зеркала, пробы), а Claude CLI —
+    первым (+1000, и его tmux/SSH-группе потолок 350 МБ, своп 150 МБ);
   * службы hysteria-server, device-guard, sub-mirror, docker: упала — поднять;
   * контейнеры 3x-ui и AmneziaWG: не работает — docker restart;
   * не только «процесс жив», но и «отвечает»: ядро VLESS через свой API,
@@ -54,6 +57,19 @@ LOAD15_HIGH = 2.0        # одно ядро: 2.0 — очередь вдвое 
 TIGHT_REPEAT = 6 * 3600
 MEDBOT_EVERY = 300
 HEALTH_EVERY = 6 * 3600
+
+# Кого ядро убивает при нехватке памяти. VPN — последним (systemd-настройка
+# OOMScoreAdjust не годится: 3x-ui живёт в контейнере, а поменять её можно
+# только перезапуском, который рвёт сессии). Claude CLI — первым, и его группе
+# процессов (tmux-scope или сессия SSH, вместе с его командами) — потолок памяти.
+PROC = Path("/proc")
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+PROTECT_UNITS = ["hysteria-server", "device-guard", "sub-mirror", "udp-probe"]
+PROTECT_CONTAINERS = ["3x-ui", "awg31", "amnezia-dns"]
+PROTECT_ADJ = -800
+CLAUDE_ADJ = 1000
+MB = 1024 * 1024
+CLAUDE_LIMITS = {"memory.high": 300 * MB, "memory.max": 350 * MB, "memory.swap.max": 150 * MB}
 
 
 def sh(cmd: list[str], timeout: float = 20, data: str | None = None) -> tuple[int, str]:
@@ -159,6 +175,108 @@ PROBES = {
 }
 
 
+# --- Кому умирать первым --------------------------------------------------------
+
+def cgroup_of(pid: int) -> str | None:
+    try:
+        for line in (PROC / str(pid) / "cgroup").read_text().splitlines():
+            if line.startswith("0::"):
+                return line[3:]
+    except OSError:
+        pass
+    return None
+
+
+def cgroup_pids(cgroup: str) -> list[int]:
+    """Все процессы группы, включая вложенные (у контейнеров они бывают)."""
+    base = CGROUP_ROOT / cgroup.lstrip("/")
+    pids: list[int] = []
+    if not cgroup.strip("/") or not base.is_dir():
+        return pids
+    for procs in base.rglob("cgroup.procs"):
+        try:
+            pids += [int(p) for p in procs.read_text().split()]
+        except (OSError, ValueError):
+            continue
+    return pids
+
+
+def set_adj(pid: int, target: int, only_lower: bool) -> bool:
+    """only_lower: защиту только усиливаем — уже защищённых сильнее (-1000) не трогаем."""
+    path = PROC / str(pid) / "oom_score_adj"
+    try:
+        current = int(path.read_text())
+        if current == target or (only_lower and current < target):
+            return False
+        path.write_text(str(target))
+        return True
+    except (OSError, ValueError):
+        return False          # процесс успел завершиться
+
+
+def is_claude(pid: int) -> bool:
+    try:
+        if (PROC / str(pid) / "comm").read_text().strip() == "claude":
+            return True
+        return "/claude/versions/" in os.readlink(PROC / str(pid) / "exe")
+    except OSError:
+        return False
+
+
+def set_limit(cgroup: str, name: str, value: int) -> bool:
+    path = CGROUP_ROOT / cgroup.lstrip("/") / name
+    try:
+        current = path.read_text().strip()
+        if current == str(value):
+            return False
+        path.write_text(str(value))
+        return True
+    except OSError:
+        return False
+
+
+def protected_cgroups() -> set[str]:
+    groups: set[str] = set()
+    for unit in PROTECT_UNITS:
+        rc, out = sh(["systemctl", "show", "-p", "ControlGroup", "--value", unit])
+        if rc == 0 and out.strip("/ \n"):
+            groups.add(out.strip())
+    for name in PROTECT_CONTAINERS:
+        rc, out = sh(["docker", "inspect", "-f", "{{.State.Pid}}", name])
+        if rc == 0 and out.isdigit() and int(out) > 0:
+            cg = cgroup_of(int(out))
+            if cg:
+                groups.add(cg)
+    return groups
+
+
+def claude_cgroups() -> set[str]:
+    """Группы, где живёт Claude CLI. Только пользовательские: службу или
+    контейнер, даже если там вдруг окажется процесс claude, не ограничиваем."""
+    groups: set[str] = set()
+    for entry in PROC.iterdir():
+        if entry.name.isdigit() and is_claude(int(entry.name)):
+            cg = cgroup_of(int(entry.name))
+            if cg and cg.startswith("/user.slice/") and cg.endswith(".scope"):
+                groups.add(cg)
+    return groups
+
+
+def oom_priorities() -> str:
+    vpn = sum(set_adj(pid, PROTECT_ADJ, only_lower=True)
+              for cg in protected_cgroups() for pid in cgroup_pids(cg))
+    claude_groups = claude_cgroups()
+    mine = 0
+    for cg in claude_groups:
+        for name, value in CLAUDE_LIMITS.items():
+            set_limit(cg, name, value)
+        mine += sum(set_adj(pid, CLAUDE_ADJ, only_lower=False) for pid in cgroup_pids(cg))
+    text = f"VPN защищён (+{vpn})"
+    if claude_groups:
+        text += f", Claude первым на выбывание (+{mine}), потолок {CLAUDE_LIMITS['memory.max'] // MB} МБ"
+    return text
+
+
 # --- Проход -------------------------------------------------------------------
 
 def check() -> None:
@@ -182,6 +300,12 @@ def check() -> None:
         elif now - notes.get("down:" + key, 0) > 1800:
             notes["down:" + key] = now
             event("down", f"{title} — перезапуск не помог, нужен человек", check=key)
+
+    # 0. Кому умирать первым при нехватке памяти. Сбой здесь не мешает остальному.
+    try:
+        report["приоритеты"] = oom_priorities()
+    except Exception as exc:  # noqa: BLE001
+        report["приоритеты"] = f"не вышло: {exc}"
 
     # 1. Службы.
     for unit in UNITS:
