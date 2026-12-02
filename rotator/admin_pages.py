@@ -359,6 +359,8 @@ def new_person(c: Ctx) -> tuple[str, str, str]:
 
 APP_TITLES = {"sing-box": "sing-box", "hiddify": "Hiddify", "v2raytun": "v2RayTun", "v2rayng": "v2rayNG",
               "happ": "Happ", "mozilla": "браузер или превью ссылки", "неизвестное": "неизвестный клиент"}
+# Платформу пишет зеркало подписок: исключать приложения из VPN умеет только Android.
+PLATFORM_TITLES = {"android": "Android", "ios": "iPhone/iPad", "macos": "Mac", "windows": "Windows"}
 
 
 def device_links(c: Ctx) -> list[dict]:
@@ -386,6 +388,8 @@ def device_links(c: Ctx) -> list[dict]:
 
 def device_row(c: Ctx, lk: dict, d: dict) -> str:
     app = APP_TITLES.get(d.get("ua"), d.get("ua") or "?")
+    if d.get("platform"):
+        app += f" · {PLATFORM_TITLES.get(d['platform'], d['platform'])}"
     how = "точно, по отпечатку" if d.get("kind") == "hwid" else "примерно, по приложению"
     warn = badge("не приложение", "warn") if d.get("weak") else ""
     return (f'<div class="ev"><span class="ic {"warn" if d.get("weak") else ""}">{icon("server")}</span>'

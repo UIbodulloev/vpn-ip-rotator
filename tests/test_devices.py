@@ -7,8 +7,16 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -263,6 +271,70 @@ class DeviceBindingTest(unittest.TestCase):
                            ("Happ/1.0", "happ"),
                            ("", "неизвестное")):
             self.assertEqual(self.m.ua_family(ua), family, ua)
+
+    def test_платформа_узнаётся(self):
+        """sing-box для Android и для iPhone — одно семейство, но исключать
+        приложения из VPN умеет только Android: платформу надо знать отдельно."""
+        for ua, platform in (("SFA/1.14.4 (sing-box 1.14.4)", "android"),
+                             ("SFI/1.12.0 (sing-box 1.12.0)", "ios"),
+                             ("SFM/1.12.0", "macos"),
+                             ("HiddifyNext/2.5.7 (android) like ClashMeta", "android"),
+                             ("Happ/1.0/ios", "ios"),
+                             ("v2rayTun/4.1/Windows", "windows"),
+                             ("Hiddify/2.5.7", "")):
+            self.assertEqual(self.m.ua_platform(ua), platform, ua)
+
+    def test_платформа_записывается_в_привязку(self):
+        self.assertTrue(self.ask(app="SFI/1.12.0 (sing-box 1.12.0)")[0])
+        device = self.m.load_state()["links"][self.uuid]["devices"][0]
+        self.assertEqual(device["platform"], "ios")
+        self.assertEqual(device["ua"], "sing-box")
+
+
+@unittest.skipUnless(shutil.which("openssl"), "нет openssl — не из чего сделать сертификат")
+class SilentClientTest(unittest.TestCase):
+    """Клиент, который подключился и молчит, не должен вешать зеркало.
+
+    Так оно и зависало по нескольку раз в неделю: рукопожатие TLS шло в общем
+    потоке, и один молчун держал его, пока сторож не перезапускал службу."""
+
+    def setUp(self):
+        self.m = load_mirror()
+        self.m.HANDSHAKE_TIMEOUT = 2.0
+        d = Path(tempfile.mkdtemp(prefix="mirror-tls-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=localhost", "-keyout", str(d / "key.pem"), "-out", str(d / "cert.pem")],
+                       check=True, capture_output=True)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(d / "cert.pem", d / "key.pem")
+        self.server = self.m.make_server(0, ctx, host="127.0.0.1")
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.port = self.server.server_address[1]
+
+    def get(self, path="/nothing"):
+        ctx = ssl.create_default_context()
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        try:
+            urllib.request.urlopen(f"https://127.0.0.1:{self.port}{path}", timeout=5, context=ctx)
+        except urllib.error.HTTPError as exc:
+            return exc.code
+        return 200
+
+    def test_молчун_не_вешает_зеркало(self):
+        self.assertEqual(self.get(), 404)
+        silent = socket.create_connection(("127.0.0.1", self.port))
+        self.addCleanup(silent.close)
+        time.sleep(0.3)
+        self.assertEqual(self.get(), 404, "зеркало не ответило, пока молчун висит на рукопожатии")
+
+    def test_мусор_вместо_tls_не_роняет_зеркало(self):
+        junk = socket.create_connection(("127.0.0.1", self.port))
+        junk.sendall(b"GET / HTTP/1.0\r\n\r\n")         # обычный HTTP на порт HTTPS
+        junk.close()
+        self.assertEqual(self.get(), 404)
 
 
 if __name__ == "__main__":

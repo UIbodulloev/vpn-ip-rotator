@@ -63,6 +63,10 @@ ENV_FILE = Path("/opt/panel/sub-mirror.env")
 CACHE_DIR = Path("/var/cache/sub-mirror")
 CACHE_TTL = 3600.0
 FETCH_TIMEOUT = 15.0
+# Сколько ждём рукопожатия TLS и каждого чтения/записи от клиента. Телефону на
+# плохой сети хватает с запасом, а молчащий клиент больше не держит поток вечно.
+HANDSHAKE_TIMEOUT = 15.0
+CLIENT_TIMEOUT = 30.0
 
 STATE_FILE = Path("/var/lib/sub-mirror/devices.json")
 # Этим адресом проверяют саму раздачу — установщик, selftest, рука
@@ -161,6 +165,26 @@ def ua_family(ua: str) -> str:
         if name in low:
             return "sing-box" if name in ("sfa", "sfi", "sfm") else name
     return (low.split("/")[0][:24] or "неизвестное")
+
+
+def ua_platform(ua: str) -> str:
+    """Платформа устройства: android, ios, macos, windows или пусто.
+
+    sing-box для Android и для iPhone в семействе склеены в «sing-box», а
+    различаются они по сути: исключать приложения из VPN умеет только Android.
+    SFA — sing-box для Android, SFI — для iPhone и iPad, SFM — для Mac, SFT —
+    для Apple TV."""
+    low = (ua or "").lower()
+    head = low.split("/")[0]
+    if head == "sfa" or "android" in low:
+        return "android"
+    if head in ("sfi", "sft") or any(s in low for s in ("iphone", "ipad", "ios", "cfnetwork")):
+        return "ios"
+    if head == "sfm" or "macintosh" in low or "mac os" in low:
+        return "macos"
+    if "windows" in low:
+        return "windows"
+    return ""
 
 
 def is_weak(device: dict) -> bool:
@@ -283,6 +307,9 @@ def register(uuid: str, headers, ip: str, limit: int) -> tuple[bool, str]:
         mine["last"] = now
         mine["hits"] = mine.get("hits", 0) + 1
         mine["ua"] = family
+        platform = ua_platform(headers.get("user-agent", ""))
+        if platform:
+            mine["platform"] = platform
         save_state(state)
         return True, ""
 
@@ -303,7 +330,7 @@ def show_devices(as_json: bool = False) -> None:
             when = time.strftime("%d.%m %H:%M", time.localtime(d["last"]))
             day = d.get("today", 0)
             exact = "точная" if d["kind"] == "hwid" else "приблизительная"
-            print(f"    {d['ua']:<12} {exact:<16} сетей {len(d['nets'])}  "
+            print(f"    {d['ua']:<12} {d.get('platform') or '?':<8} {exact:<16} сетей {len(d['nets'])}  "
                   f"обновлений {d['hits']} (за сутки {day})  последнее {when}")
 
 
@@ -372,6 +399,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     sys_version = ""
     upstream = ""
     device_limit = 1
+    timeout = CLIENT_TIMEOUT        # StreamRequestHandler ставит его на сокет клиента
 
     def log_message(self, fmt: str, *args) -> None:
         # Без адресов клиентов: зеркало раздаёт ключи доступа, журнал с ними
@@ -451,6 +479,38 @@ def watch_certificate(context: ssl.SSLContext, cert: Path, key: Path) -> None:
             print(f"сертификат не перечитался: {exc}", file=sys.stderr, flush=True)
 
 
+class TLSServer(http.server.ThreadingHTTPServer):
+    """HTTPS, где рукопожатие идёт в потоке запроса, а не в общем.
+
+    Раньше слушающий сокет оборачивался в TLS целиком, и рукопожатие каждого
+    нового клиента делал единственный поток, принимающий подключения. Клиент,
+    который подключился и замолчал (сканер из интернета, телефон на умирающей
+    сети), держал этот поток бесконечно — зеркало переставало отвечать всем, и
+    сторож перезапускал его по нескольку раз в неделю.
+    """
+
+    daemon_threads = True
+
+    def __init__(self, address, handler, context: ssl.SSLContext):
+        super().__init__(address, handler)
+        self.context = context
+
+    def finish_request(self, request, client_address) -> None:
+        request.settimeout(HANDSHAKE_TIMEOUT)
+        try:
+            tls = self.context.wrap_socket(request, server_side=True)
+        except (ssl.SSLError, OSError):
+            return                              # не договорились — сокет закроет shutdown_request
+        try:
+            self.RequestHandlerClass(tls, client_address, self)
+        finally:
+            tls.close()
+
+
+def make_server(port: int, context: ssl.SSLContext, host: str = "") -> TLSServer:
+    return TLSServer((host, port), Handler, context)
+
+
 def serve() -> None:
     cfg = settings()
     host = cfg["HOSTNAME"]
@@ -465,8 +525,7 @@ def serve() -> None:
 
     Handler.upstream = cfg["UPSTREAM"]
     Handler.device_limit = int(cfg.get("DEVICES", "1") or 0)
-    server = http.server.ThreadingHTTPServer(("", int(cfg["PORT"])), Handler)
-    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server = make_server(int(cfg["PORT"]), context)
     threading.Thread(target=watch_certificate, args=(context, cert, key),
                      daemon=True, name="cert-watch").start()
     print(f"зеркало подписок на :{cfg['PORT']}, источник {cfg['UPSTREAM']}, "
