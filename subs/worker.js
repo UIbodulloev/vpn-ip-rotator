@@ -86,22 +86,63 @@ const FALLBACK_DOMAINS = [
   "zen.me"
 ];
 
-// Android-приложения, которые идут мимо VPN целиком: см. exclude_package в tun.
+// Android-приложения российских сервисов, которые идут мимо VPN целиком: см.
+// exclude_package в tun и правило package_name в route. Такое приложение не
+// может узнать адрес сервера и сдать его — оно его просто не видит.
+//
+// Имена пакетов только проверенные: по странице приложения в RuStore или
+// Google Play (декабрь 2026). Выдуманное имя не опасно — sing-box пропускает
+// отсутствующие пакеты, — но создаёт ложное чувство, что приложение закрыто.
+// Браузеров здесь нет и быть не должно: через них открывают заблокированное.
+// Оговорка: ссылку, открытую внутри такого приложения (ВК, Почта), встроенный
+// просмотрщик тоже откроет мимо VPN; заблокированный сайт — в браузере.
 const BYPASS_APPS = [
-  // банки
+  // банки и деньги
   "ru.sberbankmobile", "ru.sberbank.sberbankid", "com.idamob.tinkoff.android",
   "ru.vtb24.mobilebanking.android", "ru.alfabank.mobile.android", "ru.raiffeisennews",
-  "ru.gazprombank.android.mobilebank.app", "ru.psbank.online", "ru.rosbank.android",
-  "ru.mkb.mobile", "ru.sovcombank.halvacard", "com.openbank", "ru.pochta.bank",
-  "com.yandex.bank", "ru.ozon.fintech.finance", "ru.nspk.mirpay", "ru.otpbank.mobile",
-  "ru.yoo.money", "ru.tinkoff.investing",
-  // государство
+  "ru.gazprombank.android.mobilebank.app", "ru.psbank.online", "logo.com.mbanking",
+  "ru.rosbank.android", "ru.mkb.mobile", "ru.sovcombank.halvacard", "ru.sovcomcard.halva.v1",
+  "com.openbank", "ru.pochta.bank", "com.yandex.bank", "ru.ozon.fintech.finance",
+  "ru.nspk.mirpay", "ru.otpbank.mobile", "ru.yoo.money", "ru.tinkoff.investing",
+  "ru.rshb.dbo", "ru.bankuralsib.mb.android", "ru.simpls.brs2.mobbank", "ru.zhuck.webapp",
+  // государство и город
   "ru.rostel", "ru.gosuslugi.goskey", "ru.nalog.www", "ru.fns.lkfl", "ru.mos.app",
-  // маркетплейсы и сервисы
-  "ru.ozon.app.android", "com.wildberries.ru", "ru.yandex.taxi", "ru.yandex.yandexmaps",
-  "ru.yandex.yandexnavi", "ru.yandex.market", "com.avito.android", "ru.oneme.app",
+  "ru.mosmetro.metro", "ru.rzd.pass",
+  // маркетплейсы, магазины, доставка
+  "ru.ozon.app.android", "com.wildberries.ru", "com.avito.android", "ru.yandex.market",
+  "ru.beru.android", "ru.megamarket.marketplace", "ru.instamart", "ru.detmir.dmbonus",
+  "ru.dns.shop.android", "ru.citilink", "ru.perekrestok.app", "ru.pyaterochka.app.browser",
+  "ru.tander.magnit", "ru.lenta.lentochka", "ru.vkusvill", "ru.foodfox.client",
+  "ru.dodopizza.app", "com.octopod.russianpost.client.android",
+  // Яндекс (без браузера и без приложения «Яндекс» — в нём браузер)
+  "ru.yandex.taxi", "ru.yandex.yandexmaps", "ru.yandex.yandexnavi", "ru.yandex.metro",
+  "ru.yandex.mail", "ru.yandex.disk", "ru.yandex.music", "ru.kinopoisk", "ru.auto.ara",
+  // VK, мессенджеры, соцсети, видео
+  "ru.oneme.app", "com.vkontakte.android", "com.vk.im", "com.vk.vkvideo", "ru.ok.android",
+  "ru.mail.mailapp", "ru.zen.android", "ru.rutube.app", "ru.ivi.client", "ru.more.play",
+  "ru.rt.video.app.mobile", "ru.mts.mtstv",
+  // карты, работа, недвижимость
+  "ru.dublgis.dgismobile", "ru.hh.android", "ru.cian.main",
   // операторы связи
   "ru.mts.mymts", "ru.megafon.mlk", "ru.beeline.services", "ru.tele2.mytele2",
+  "ru.tinkoff.mvno", "ru.yota.android",
+];
+
+// Сервисы «какой у меня адрес». Их спрашивают приложения и сайты, в том числе
+// российские, — и если вопрос ушёл через VPN, ответом будет адрес сервера: так
+// он и попадает в списки на блокировку. Напрямую сервис видит настоящий
+// российский адрес человека, а сервер не засвечивается. Работает и на iPhone,
+// где исключить приложение из VPN нельзя. Цена: на таком сайте человек увидит
+// свой обычный адрес, хотя VPN работает. Каждая строка — домен вместе с
+// поддоменами, поэтому широкие зоны (amazonaws.com) сюда нельзя, только точный хост.
+const IP_CHECK_DOMAINS = [
+  "2ip.io", "browserleaks.com", "checkip.amazonaws.com", "checkip.dyndns.org",
+  "db-ip.com", "icanhazip.com", "ident.me", "ifconfig.co", "ifconfig.io", "ifconfig.me",
+  "ip-api.com", "ip.sb", "ip2location.com", "ip2location.io", "ipapi.co", "ipapi.com",
+  "ipapi.is", "ipdata.co", "ipecho.net", "ipgeolocation.io", "ipify.org", "ipinfo.io",
+  "iplocation.net", "ipregistry.co", "ipstack.com", "ipwho.is", "ipwhois.app", "ipwhois.io",
+  "myexternalip.com", "myip.com", "seeip.org", "tnedi.me", "whatismyipaddress.com",
+  "whoer.net", "wtfismyip.com",
 ];
 
 // «com.am» и подобное — это не домен, а публичный суффикс: такой фильтр увёл бы
@@ -262,6 +303,8 @@ function singboxConfig(uuid, env, ru) {
     { ...blockedMatch, action: "route", server: "dns-proxy" },
   ] : [];
   const blockedRoute = blocked.length ? [{ ...blockedMatch, action: "route", outbound: "proxy" }] : [];
+  // Сервисы «какой у меня адрес» — напрямую, и имя резолвим по-настоящему.
+  const ipCheck = { domain: IP_CHECK_DOMAINS, domain_suffix: IP_CHECK_DOMAINS.map((d) => "." + d) };
 
   return {
     log: { level: "warn" },
@@ -284,7 +327,12 @@ function singboxConfig(uuid, env, ru) {
         { type: "udp", tag: "dns-direct", server: "77.88.8.8" },
       ],
       rules: [
+        // Российские приложения, если всё-таки оказались в туннеле (см.
+        // правило package_name в route), получают настоящие адреса, а не
+        // fake-IP: их трафик пойдёт напрямую, и выдуманный адрес там не нужен.
+        { package_name: BYPASS_APPS, action: "route", server: "dns-direct" },
         ...blockedDns,
+        { ...ipCheck, action: "route", server: "dns-direct" },
         // Российское резолвим по-настоящему: его адреса нужны правилу по IP.
         { domain: ruDomain, domain_suffix: ruSuffix, action: "route", server: "dns-direct" },
         { query_type: ["A", "AAAA"], action: "route", server: "dns-fake" },
@@ -326,6 +374,14 @@ function singboxConfig(uuid, env, ru) {
       rules: [
         { action: "sniff" },
         { protocol: "dns", action: "hijack-dns" },
+        // Второй рубеж для российских приложений. Первый — exclude_package:
+        // приложение вообще не попадает в туннель. Но если человек включил в
+        // sing-box «Прокси для отдельных приложений», телефон берёт список
+        // оттуда, а не из профиля, и приложение оказывается внутри. Тогда это
+        // правило всё равно выпускает его напрямую — адрес сервера оно не
+        // увидит. Стоит до отказа QUIC: напрямую QUIC никому не мешает.
+        // На iPhone приложений не различить — правило там просто не срабатывает.
+        { package_name: BYPASS_APPS, action: "route", outbound: "direct" },
         // QUIC в отказ. YouTube и Google ходят по HTTP/3 поверх UDP, и внутри
         // туннеля это ведёт себя заметно хуже, чем обычный HTTPS: своя
         // подстройка под потери поверх чужой, свой подбор размера пакета
@@ -344,6 +400,8 @@ function singboxConfig(uuid, env, ru) {
         { ip_is_private: true, action: "route", outbound: "direct" },
         // Заблокированное в России — через VPN, даже если оно в .ru.
         ...blockedRoute,
+        // «Какой у меня адрес» — напрямую: такой сервис не должен увидеть адрес сервера.
+        { ...ipCheck, action: "route", outbound: "direct" },
         // Банки, Госуслуги и прочее российское — напрямую, без VPN.
         {
           domain: ruDomain,
@@ -629,9 +687,9 @@ function instructionPage(host) {
     <div>
       <b>Российское — напрямую</b>
       <p>Сайты в зонах .ru и .рф, ВКонтакте, Яндекс, маркетплейсы и
-         российские адреса идут мимо VPN. На Android приложения банков,
-         Госуслуг, Налогов, Ozon, Wildberries, Яндекса и операторов связи
-         вообще не видят VPN — им ничего не мешает.</p>
+         российские адреса идут мимо VPN. На Android российские приложения —
+         банки, Госуслуги, Ozon, Wildberries, Авито, MAX, ВКонтакте, Яндекс,
+         операторы связи и другие — вообще не видят VPN, им ничего не мешает.</p>
     </div>
   </div>
   <div class="got">
@@ -717,10 +775,13 @@ function instructionPage(host) {
 
   <details>
     <summary>Банк или Госуслуги капризничают</summary>
-    <p>На Android основные банки и госсервисы уже идут мимо VPN. Если
-       капризничает приложение не из списка: в sing-box откройте
-       <b>Параметры → Перезапись профиля → Прокси для отдельных приложений</b> и уберите его из VPN, а тому,
-       кто дал ссылку, напишите название — его добавят для всех.
+    <p>На Android банки, госсервисы, маркетплейсы и другие российские
+       приложения уже идут мимо VPN. Если капризничает приложение не из
+       списка — напишите его название тому, кто дал ссылку: его добавят для
+       всех, и настройки обновятся сами.</p>
+    <p>Если раньше вы включали в sing-box <b>Параметры → Перезапись профиля →
+       Прокси для отдельных приложений</b> — выключите: с ней телефон берёт
+       список приложений оттуда, а не из наших настроек.
        На iPhone такой настройки нет — выключите VPN на минуту.</p>
   </details>
 
