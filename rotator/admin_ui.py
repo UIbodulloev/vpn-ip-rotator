@@ -260,6 +260,7 @@ a.row:hover{background:var(--surface-2)}
 .vb{width:min(24px,74%);min-width:2px;display:flex;flex-direction:column-reverse;gap:2px}
 .vb i{display:block;min-height:1px}
 .vb i:last-child{border-radius:4px 4px 0 0}
+.vb.one i{background:var(--accent)}
 .vc:hover .vb,.vc:focus .vb{filter:brightness(1.08)}
 .viz-line{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .viz-line .ln{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;
@@ -341,6 +342,9 @@ a.row:hover{background:var(--surface-2)}
 .feed{display:grid}
 .ev{display:grid;grid-template-columns:28px 1fr auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
 .ev:last-child{border-bottom:0}
+.day-head{font-size:12px;font-weight:600;color:var(--ink-3);letter-spacing:.04em;padding:12px 0 2px;
+ border-bottom:1px solid var(--line)}
+.day-head:first-child{padding-top:0}
 .ev .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink-2)}
 .ev .ic.ok{background:var(--ok-soft);color:var(--ok)}.ev .ic.bad{background:var(--bad-soft);color:var(--bad)}
 .ev .ic.warn{background:var(--warn-soft);color:var(--warn)}
@@ -648,6 +652,30 @@ def stacked_bars(series: list[tuple[int, dict[str, int]]], height: int = 180, ta
         out += table_view(["День"] + [PROTO_NAME[p] for p in used] + (["Всего"] if len(used) > 1 else []),
                           list(reversed(rows)))
     return out
+
+
+def bars(items: list[tuple[str, float, str]], fmt=axis, height: int = 150, every: int = 1,
+         head_: str = "", base: int = 1024) -> str:
+    """Столбики одного ряда: [(подпись, значение, заголовок подсказки)]. Один
+    ряд — один цвет (акцент). every — подписывать каждый N-й столбик."""
+    if not items or not any(v for _, v, _ in items):
+        return '<div class="empty">трафика за этот период не было</div>'
+    top = _nice_top(max(v for _, v, _ in items), base)
+    total = sum(v for _, v, _ in items) or 1
+    n = len(items)
+    cols = []
+    for i, (_label, v, title) in enumerate(items):
+        pct = v / top * 100
+        cols.append(f'<div class="vc" tabindex="0" style="--v:{pct:.2f}%"><div class="vb one" style="height:{pct:.2f}%">'
+                    f'<i style="flex:1"></i></div><div class="tip{_tip_side(i, n)}"><em>{esc(title)}</em>'
+                    f'<span>{esc(fmt(v))}<b>{v / total * 100:.0f}%</b></span></div></div>')
+    labels = [label if i % every == 0 else "" for i, (label, _, _) in enumerate(items)]
+    return (f'<div class="viz"><div class="viz-plot" style="--h:{height}px">{_grid(top, fmt, 2 if height < 160 else 4)}'
+            f'<div class="viz-cols">{"".join(cols)}</div></div>'
+            + '<div class="viz-x">' + "".join(f"<span>{f'<b>{esc(t)}</b>' if t else ''}</span>" for t in labels)
+            + "</div></div>"
+            + table_view([head_ or "Столбик", "Значение", "Доля"],
+                         [[esc(t), esc(fmt(v)), f"{v / total * 100:.0f}%"] for _, v, t in items]))
 
 
 def line_chart(points: list[tuple[int, float]], fmt=axis, height: int = 160, label: str = "", x_fmt=None,

@@ -191,6 +191,19 @@ class Stats:
             out["tx"] += int(tx or 0)
         return out
 
+    def client_hours(self, clients: list[tuple[str, str]], days: int = 30, shift: int = 0) -> list[int]:
+        """Трафик по часам суток (24 числа, с 00 до 23) за последние days дней —
+        в какое время человек пользуется VPN. shift — сдвиг от UTC в секундах."""
+        cond, args = self._who(clients)
+        with self.db() as db:
+            rows = db.execute(f"select ((hour + ?) / 3600) % 24 as h, sum(rx + tx) from hourly "
+                              f"where hour >= ?{cond} group by h",
+                              [shift, int(time.time()) - days * 86400, *args]).fetchall()
+        out = [0] * 24
+        for h, v in rows:
+            out[int(h)] = int(v or 0)
+        return out
+
     def clients(self) -> list[dict[str, Any]]:
         """Каждый клиент: трафик за сутки, 7 и 30 дней и за всё время, по протоколам."""
         now = int(time.time())

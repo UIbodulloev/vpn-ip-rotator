@@ -8,7 +8,8 @@ from typing import Any
 
 from . import blocks, modes, routing
 from .admin_ops import ISSUE_KINDS, Ops
-from .admin_ui import (END_TITLES, PROTO_NAME, PROTO_ORDER, ago, avatar, badge, bar_list, button, change, clock, day,
+from .admin_ui import (END_TITLES, PROTO_NAME, PROTO_ORDER, ago, avatar, axis, badge, bar_list, bars, button, change,
+                       clock, day,
                        esc, flash, head, icon, kpi, kv, legend, line_chart, mbps, plain, seg, share, size, span,
                        stacked_bars, stat_row, table_view, timeline, when)
 from .stats import Stats
@@ -228,11 +229,47 @@ def online_block(c: Ctx, hours: int, height: int = 170) -> str:
                          tip_fmt=(lambda t: f"{day(t)} {clock(t)}") if long else clock))
 
 
-def feed(events: list[dict]) -> str:
+# Виды событий для фильтра: (подпись, какие kind сюда входят).
+EVENT_GROUPS = {"fail": ("Сбои и перезапуски", ("down", "restarted", "recovered")),
+                "tight": ("Нехватка ресурсов", ("tight", "oom")),
+                "dev": ("Устройства", ("blocked", "shared", "unblocked")),
+                "clean": ("Уборка диска", ("cleaned",))}
+
+
+def event_filter(events: list[dict], kind: str, on_day: str) -> list[dict]:
+    kinds = EVENT_GROUPS[kind][1] if kind in EVENT_GROUPS else None
+    return [e for e in events if (kinds is None or e.get("kind") in kinds)
+            and (not on_day or day(e.get("t") or 0) == on_day)]
+
+
+def events_block(c: Ctx, events: list[dict]) -> str:
+    """Лента событий с фильтром по виду и по дню. Сторожа хранят последние
+    40 событий — фильтр выбирает из них, а не из архива."""
+    kind, on_day = c.q.get("ev", ""), c.q.get("day", "")
+    days = list(dict.fromkeys(day(e.get("t") or 0) for e in events))
+
+    def options(current: str, pairs: list[tuple[str, str]]) -> str:
+        return "".join(f'<option value="{esc(k)}"{" selected" if k == current else ""}>{esc(v)}</option>'
+                       for k, v in pairs)
+    kinds = [("", f"Все события · {len(events)}")] + [
+        (k, f"{title} · {len(event_filter(events, k, ''))}") for k, (title, _) in EVENT_GROUPS.items()]
+    form = (f'<form class="filters" method="get" action="/health#events">'
+            f'<select name="ev" aria-label="Вид события">{options(kind, kinds)}</select>'
+            f'<select name="day" aria-label="День">{options(on_day, [("", "Все дни")] + [(d, d) for d in days])}</select>'
+            f'<button class="btn">Показать</button></form>')
+    shown = event_filter(events, kind, on_day)
+    return form + (feed(shown, by_day=True) if shown else '<div class="empty">таких событий нет</div>')
+
+
+def feed(events: list[dict], by_day: bool = False) -> str:
     if not events:
         return '<div class="empty">событий пока нет</div>'
     rows = []
+    last_day = ""
     for e in events:
+        if by_day and day(e.get("t") or 0) != last_day:
+            last_day = day(e.get("t") or 0)
+            rows.append(f'<div class="day-head">{last_day}</div>')
         kind = e.get("kind", "")
         if e.get("text"):
             text = esc(e["text"])
@@ -247,7 +284,7 @@ def feed(events: list[dict]) -> str:
                     "shared": ("warn", "shield"), "unblocked": ("ok", "unlock")}.get(kind, ("", "pulse"))
         rows.append(f'<div class="ev"><span class="ic {tone}">{icon(ic)}</span><p>{text}'
                     f'<br><span class="muted small">{esc(e.get("source", ""))}</span></p>'
-                    f'<time>{when(e.get("t"))}</time></div>')
+                    f'<time>{clock(e.get("t") or 0) if by_day else when(e.get("t"))}</time></div>')
     return '<div class="feed">' + "".join(rows) + "</div>"
 
 
@@ -415,11 +452,19 @@ def person_page(c: Ctx) -> tuple[str, str, str]:
     out.append('<div class="grid g4">')
     out.append(kpi("Сейчас", status, f"последний раз {ago(p['seen'], c.now)}" if not p["live"] else ""))
     out.append(kpi("За сутки", size(p["day"])))
-    out.append(kpi("За 30 дней", size(p["month"])))
+    everyone = sum(c.stats.by_proto(int(c.now) - 30 * 86400).values())
+    part = f"{p['month'] / everyone * 100:.0f}% всего трафика через сервер" if everyone and p["month"] else ""
+    out.append(kpi("За 30 дней", size(p["month"]), part))
     out.append(kpi("За всё время", size(p["all"]), f"↓ {size(totals['rx'])} · ↑ {size(totals['tx'])}"))
     out.append("</div>")
-    out.append(f'<div class="card sec"><h2>Трафик по дням</h2><p class="sub">30 дней</p>{legend(protos)}'
+    out.append(f'<div class="card sec"><h2>Трафик по дням</h2><p class="sub">30 дней</p>'
+               f'{legend(protos) if len(protos) > 1 else ""}'
                f'{stacked_bars(c.stats.daily(30, who, shift=MSK))}</div>')
+    hours = c.stats.client_hours(who, 30, MSK)
+    out.append(f'<div class="card sec"><h2>По часам суток</h2><p class="sub">когда идёт трафик · сумма за 30 дней, '
+               f'время московское</p>'
+               + bars([(f"{h:02d}", v, f"{h:02d}:00–{(h + 1) % 24:02d}:00") for h, v in enumerate(hours)],
+                      fmt=axis, every=3, head_="Час") + "</div>")
     out.append('<div class="grid g2 sec">' + "".join(cards) + "</div>")
     return name, "/people", "".join(out)
 
@@ -775,7 +820,7 @@ def block_insights(info: dict) -> str:
 def server_page(c: Ctx) -> tuple[str, str, str]:
     info = c.ops.server_info(fresh=c.q.get("fresh") == "1")
     st = c.state
-    out = [c.note, head("Сервер", "VPN-сервер в UpCloud: питание, контейнеры, резервные копии",
+    out = [c.note, head("Сервер", "VPN-сервер в UpCloud: питание, контейнеры, резервные копии и образы",
                         f'<a class="btn" href="/server?fresh=1">{icon("refresh")}Обновить</a>')]
     if st["pending"]:
         out.append(flash("bad", "Смена адреса не завершилась. Если она точно не идёт — снимите отметку. "
@@ -792,7 +837,7 @@ def server_page(c: Ctx) -> tuple[str, str, str]:
                f'{badge("работает", "ok") if running else badge(info.get("state") or "неизвестно", "bad")}</div>'
                + kv([("Адрес IPv4", esc(info.get("ipv4") or st["ipv4"])), ("Диск",
                      f'{esc(info.get("storage_size", "?"))} ГБ · {esc(info.get("storage_tier") or "standard")}'),
-                     ("Storage Template", str(len(st["templates"]))), ("Backup", str(len(st["backups"])))])
+                     ("Образов сервера", str(len(st["templates"]))), ("Резервных копий", str(len(st["backups"])))])
                + f'<div class="actions" style="margin-top:16px">{power}'
                + button("server.reboot", "Перезагрузить", c.csrf, cls="btn", ic="power")
                + button("probe", "Проверить снаружи", c.csrf, cls="btn", ic="pulse") + "</div></div>")
@@ -809,29 +854,31 @@ def server_page(c: Ctx) -> tuple[str, str, str]:
     backups = sorted(st["backups"], key=lambda b: -b.get("created", 0))
     templates = sorted(st["templates"], key=lambda t: -t.get("created", 0))
     b_rows = "".join(
-        f'<div class="ev"><span class="ic">{icon("disk")}</span><p>Backup {esc(b["uuid"][:8])}…'
+        f'<div class="ev"><span class="ic">{icon("disk")}</span><p>Копия {esc(b["uuid"][:8])}…'
         f'<br><span class="muted small">{esc(b.get("zone"))} · {esc(b.get("size", "?"))} ГБ</span></p>'
         f'<time>{when(b.get("created"))}<br>{button("server.restore", "Восстановить", c.csrf, {"arg": b["uuid"]}, "btn sm")}</time></div>'
-        for b in backups) or '<div class="empty">Backup нет</div>'
+        for b in backups) or '<div class="empty">резервных копий нет</div>'
     t_rows = "".join(
-        f'<div class="ev"><span class="ic">{icon("disk")}</span><p>Template {esc(t["uuid"][:8])}…'
+        f'<div class="ev"><span class="ic">{icon("disk")}</span><p>Образ {esc(t["uuid"][:8])}…'
         f'<br><span class="muted small">{esc(t.get("zone"))}</span></p>'
         f'<time>{when(t.get("created"))}<br>{button("server.create", "Поднять сервер", c.csrf, {"arg": t["uuid"]}, "btn sm")}</time></div>'
-        for t in templates) or '<div class="empty">шаблонов нет</div>'
+        for t in templates) or '<div class="empty">образов нет</div>'
     out.append('<div class="grid g2 sec">')
-    out.append(f'<div class="card"><div class="card-head"><div><h2>Backup</h2><p class="sub">копии диска для отката</p></div>'
+    out.append(f'<div class="card"><div class="card-head"><div><h2>Резервные копии</h2><p class="sub">снимок диска, чтобы вернуть сервер к прежнему состоянию · '
+               f'в UpCloud это Backup, оплачивается как хранилище</p></div>'
                f'{button("server.backup-now", "Сделать", c.csrf, cls="btn sm", ic="plus")}</div>{b_rows}</div>')
-    out.append(f'<div class="card"><div class="card-head"><div><h2>Storage Template</h2><p class="sub">образы для новых серверов и ротаций</p></div>'
+    out.append(f'<div class="card"><div class="card-head"><div><h2>Образы сервера</h2><p class="sub">слепок сервера целиком: из него поднимается новый при смене '
+               f'адреса · в UpCloud это Storage Template, оплачивается как хранилище</p></div>'
                f'{button("server.template", "Снять", c.csrf, cls="btn sm", ic="plus")}</div>{t_rows}</div>')
     out.append("</div>")
     out.append('<div class="grid g2 sec">')
-    out.append(f'<div class="card"><h2>Отчёты в Telegram</h2><p class="sub">подробные выкладки, которые бот считает по прайсу аккаунта</p>'
+    out.append(f'<div class="card"><h2>Отчёты в Telegram</h2><p class="sub">бот пришлёт подробный расчёт по ценам вашего аккаунта</p>'
                f'<div class="actions">{button("tg.costs", "Расходы", c.csrf, cls="btn", ic="send")}'
                f'{button("tg.servers", "Все серверы аккаунта", c.csrf, cls="btn", ic="send")}'
                f'{button("tg.status", "Статус", c.csrf, cls="btn", ic="send")}{button("key.sync", "Синхронизировать ключи с ядром", c.csrf, cls="btn")}</div></div>')
     out.append(f'<div class="card danger-zone"><h2>Опасная зона</h2><p class="sub">необратимые действия — каждое переспросит</p>'
-               f'<div class="actions">{button("server.backup-del", "Удалить все Backup", c.csrf, cls="btn danger")}'
-               f'{button("server.storage-del", "Удалить всё хранящееся", c.csrf, cls="btn danger")}'
+               f'<div class="actions">{button("server.backup-del", "Удалить все резервные копии", c.csrf, cls="btn danger")}'
+               f'{button("server.storage-del", "Удалить копии и образы", c.csrf, cls="btn danger")}'
                f'{button("server.delete", "Удалить сервер", c.csrf, cls="btn danger", ic="trash")}</div></div>')
     out.append("</div>")
     return "Сервер", "/server", "".join(out)
@@ -892,8 +939,8 @@ def health(c: Ctx) -> tuple[str, str, str]:
     checks = "".join(check_row(k, str(v)) for k, v in report.items()) or '<div class="empty">нет данных</div>'
     out.append(f'<div class="grid g2 sec"><div class="card"><h2>Проверки сторожа здоровья</h2>'
                f'<p class="sub">раз в минуту · упавшее поднимается само</p>{checks}</div>'
-               f'<div class="card" id="events"><h2>События</h2><p class="sub">последние 40</p>'
-               f'{feed(list(reversed(snap.get("events") or [])))}</div></div>')
+               f'<div class="card" id="events"><h2>События</h2><p class="sub">последние 40 · сначала новые</p>'
+               f'{events_block(c, list(reversed(snap.get("events") or [])))}</div></div>')
     return "Здоровье", "/health", "".join(out)
 
 
