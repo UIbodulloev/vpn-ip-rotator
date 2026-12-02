@@ -80,6 +80,7 @@ _ICONS = {
     "pulse": '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     "jobs": '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4'
             'M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>',
+    "route": '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     "back": '<path d="M15 18l-6-6 6-6"/>',
@@ -222,6 +223,16 @@ a.row:hover{background:var(--surface-2)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;font-size:14px}
 .kv dt{color:var(--ink-3)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
 
+.row.r4{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.2fr)}
+.row.r2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.who .mono{display:block}
+.pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.filters .search{flex:1}
+.filters select{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);
+ background:var(--surface);color:var(--ink);max-width:100%}
+
 /* Фильтры */
 .seg{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px;max-width:100%;
  overflow-x:auto;scrollbar-width:none}
@@ -308,7 +319,7 @@ a.row:hover{background:var(--surface-2)}
   padding:12px 16px;border-bottom:1px solid var(--line)}
  .top .brand{padding:0;font-size:15px}
  .wrap{padding:18px 16px calc(96px + env(safe-area-inset-bottom))}
- .tabs{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;inset:auto 0 0 0;z-index:5;
+ .tabs{display:grid;grid-template-columns:repeat(6,1fr);position:fixed;inset:auto 0 0 0;z-index:5;
   background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
   border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
  .tabs a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--ink-3);padding:4px 0;font-weight:550}
@@ -324,6 +335,9 @@ a.row:hover{background:var(--surface-2)}
  .card{padding:16px}
  .chart text{font-size:21px}
  .toolbar{flex-direction:column;align-items:stretch}.toolbar .search{min-width:0}
+ .filters{flex-direction:column;align-items:stretch}.filters .search{min-width:0}
+ .row.r4,.row.r2{grid-template-columns:minmax(0,1fr) auto}
+ .tabs a span{font-size:10px}
  .donut-wrap{flex-direction:column;align-items:stretch}.donut-wrap svg{margin:0 auto}
  .head .actions{width:100%}
  .head .actions .btn{flex:1;justify-content:center}
@@ -334,7 +348,7 @@ a.row:hover{background:var(--surface-2)}
 # --- Каркас страницы ----------------------------------------------------------
 
 NAV = [("/", "overview", "Обзор"), ("/people", "people", "Люди"), ("/addresses", "globe", "Адреса"),
-       ("/server", "server", "Сервер"), ("/health", "pulse", "Здоровье")]
+       ("/routing", "route", "Маршруты"), ("/server", "server", "Сервер"), ("/health", "pulse", "Здоровье")]
 
 
 def document(title: str, body: str) -> bytes:

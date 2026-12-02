@@ -96,37 +96,96 @@ const FALLBACK_DOMAINS = [
 // Браузеров здесь нет и быть не должно: через них открывают заблокированное.
 // Оговорка: ссылку, открытую внутри такого приложения (ВК, Почта), встроенный
 // просмотрщик тоже откроет мимо VPN; заблокированный сайт — в браузере.
-const BYPASS_APPS = [
+const BYPASS_APPS_LIST = [
   // банки и деньги
-  "ru.sberbankmobile", "ru.sberbank.sberbankid", "com.idamob.tinkoff.android",
-  "ru.vtb24.mobilebanking.android", "ru.alfabank.mobile.android", "ru.raiffeisennews",
-  "ru.gazprombank.android.mobilebank.app", "ru.psbank.online", "logo.com.mbanking",
-  "ru.rosbank.android", "ru.mkb.mobile", "ru.sovcombank.halvacard", "ru.sovcomcard.halva.v1",
-  "com.openbank", "ru.pochta.bank", "com.yandex.bank", "ru.ozon.fintech.finance",
-  "ru.nspk.mirpay", "ru.otpbank.mobile", "ru.yoo.money", "ru.tinkoff.investing",
-  "ru.rshb.dbo", "ru.bankuralsib.mb.android", "ru.simpls.brs2.mobbank", "ru.zhuck.webapp",
+  ["ru.sberbankmobile", "СберБанк Онлайн"],
+  ["ru.sberbank.sberbankid", "Сбер ID (нет в магазинах)"],
+  ["com.idamob.tinkoff.android", "Т-Банк"],
+  ["ru.vtb24.mobilebanking.android", "ВТБ Онлайн"],
+  ["ru.alfabank.mobile.android", "Альфа-Банк"],
+  ["ru.raiffeisennews", "Райффайзен Онлайн"],
+  ["ru.gazprombank.android.mobilebank.app", "Газпромбанк"],
+  ["ru.psbank.online", "ПСБ (старое имя)"],
+  ["logo.com.mbanking", "ПСБ"],
+  ["ru.rosbank.android", "Росбанк (нет в магазинах)"],
+  ["ru.mkb.mobile", "МКБ Онлайн"],
+  ["ru.sovcombank.halvacard", "Халва (старое имя)"],
+  ["ru.sovcomcard.halva.v1", "Халва – Совкомбанк"],
+  ["com.openbank", "Открытие (нет в магазинах)"],
+  ["ru.pochta.bank", "Почта Банк (нет в магазинах)"],
+  ["com.yandex.bank", "Яндекс Пэй"],
+  ["ru.ozon.fintech.finance", "Ozon Банк"],
+  ["ru.nspk.mirpay", "Mir Pay"],
+  ["ru.otpbank.mobile", "ОТП Банк"],
+  ["ru.yoo.money", "ЮMoney"],
+  ["ru.tinkoff.investing", "Т-Банк Инвестиции"],
+  ["ru.rshb.dbo", "Россельхозбанк"],
+  ["ru.bankuralsib.mb.android", "Уралсиб Онлайн"],
+  ["ru.simpls.brs2.mobbank", "Русский Стандарт"],
+  ["ru.zhuck.webapp", "Точка"],
   // государство и город
-  "ru.rostel", "ru.gosuslugi.goskey", "ru.nalog.www", "ru.fns.lkfl", "ru.mos.app",
-  "ru.mosmetro.metro", "ru.rzd.pass",
+  ["ru.rostel", "Госуслуги"],
+  ["ru.gosuslugi.goskey", "Госключ"],
+  ["ru.nalog.www", "Налог (нет в магазинах)"],
+  ["ru.fns.lkfl", "Налоги ФЛ"],
+  ["ru.mos.app", "Моя Москва"],
+  ["ru.mosmetro.metro", "Метро Москвы"],
+  ["ru.rzd.pass", "РЖД Пассажирам"],
   // маркетплейсы, магазины, доставка
-  "ru.ozon.app.android", "com.wildberries.ru", "com.avito.android", "ru.yandex.market",
-  "ru.beru.android", "ru.megamarket.marketplace", "ru.instamart", "ru.detmir.dmbonus",
-  "ru.dns.shop.android", "ru.citilink", "ru.perekrestok.app", "ru.pyaterochka.app.browser",
-  "ru.tander.magnit", "ru.lenta.lentochka", "ru.vkusvill", "ru.foodfox.client",
-  "ru.dodopizza.app", "com.octopod.russianpost.client.android",
+  ["ru.ozon.app.android", "Ozon"],
+  ["com.wildberries.ru", "Wildberries"],
+  ["com.avito.android", "Авито"],
+  ["ru.yandex.market", "Яндекс Маркет (старое имя)"],
+  ["ru.beru.android", "Яндекс Маркет"],
+  ["ru.megamarket.marketplace", "Мегамаркет"],
+  ["ru.instamart", "Купер"],
+  ["ru.detmir.dmbonus", "Детский мир"],
+  ["ru.dns.shop.android", "DNS"],
+  ["ru.citilink", "Ситилинк"],
+  ["ru.perekrestok.app", "Перекрёсток"],
+  ["ru.pyaterochka.app.browser", "Пятёрочка"],
+  ["ru.tander.magnit", "Магнит"],
+  ["ru.lenta.lentochka", "Лента Онлайн"],
+  ["ru.vkusvill", "ВкусВилл"],
+  ["ru.foodfox.client", "Яндекс Еда"],
+  ["ru.dodopizza.app", "Додо Пицца"],
+  ["com.octopod.russianpost.client.android", "Почта России"],
   // Яндекс (без браузера и без приложения «Яндекс» — в нём браузер)
-  "ru.yandex.taxi", "ru.yandex.yandexmaps", "ru.yandex.yandexnavi", "ru.yandex.metro",
-  "ru.yandex.mail", "ru.yandex.disk", "ru.yandex.music", "ru.kinopoisk", "ru.auto.ara",
+  ["ru.yandex.taxi", "Яндекс Go"],
+  ["ru.yandex.yandexmaps", "Яндекс Карты"],
+  ["ru.yandex.yandexnavi", "Яндекс Навигатор"],
+  ["ru.yandex.metro", "Яндекс Метро"],
+  ["ru.yandex.mail", "Яндекс Почта"],
+  ["ru.yandex.disk", "Яндекс Диск"],
+  ["ru.yandex.music", "Яндекс Музыка"],
+  ["ru.kinopoisk", "Кинопоиск"],
+  ["ru.auto.ara", "Авто.ру"],
   // VK, мессенджеры, соцсети, видео
-  "ru.oneme.app", "com.vkontakte.android", "com.vk.im", "com.vk.vkvideo", "ru.ok.android",
-  "ru.mail.mailapp", "ru.zen.android", "ru.rutube.app", "ru.ivi.client", "ru.more.play",
-  "ru.rt.video.app.mobile", "ru.mts.mtstv",
+  ["ru.oneme.app", "MAX"],
+  ["com.vkontakte.android", "ВКонтакте"],
+  ["com.vk.im", "VK Мессенджер"],
+  ["com.vk.vkvideo", "VK Видео"],
+  ["ru.ok.android", "Одноклассники"],
+  ["ru.mail.mailapp", "Почта Mail"],
+  ["ru.zen.android", "Дзен"],
+  ["ru.rutube.app", "Rutube"],
+  ["ru.ivi.client", "Иви"],
+  ["ru.more.play", "Okko"],
+  ["ru.rt.video.app.mobile", "Wink"],
+  ["ru.mts.mtstv", "Кион"],
   // карты, работа, недвижимость
-  "ru.dublgis.dgismobile", "ru.hh.android", "ru.cian.main",
+  ["ru.dublgis.dgismobile", "2ГИС"],
+  ["ru.hh.android", "hh.ru"],
+  ["ru.cian.main", "Циан"],
   // операторы связи
-  "ru.mts.mymts", "ru.megafon.mlk", "ru.beeline.services", "ru.tele2.mytele2",
-  "ru.tinkoff.mvno", "ru.yota.android",
+  ["ru.mts.mymts", "Мой МТС"],
+  ["ru.megafon.mlk", "МегаФон"],
+  ["ru.beeline.services", "билайн"],
+  ["ru.tele2.mytele2", "t2"],
+  ["ru.tinkoff.mvno", "Т-Мобайл"],
+  ["ru.yota.android", "Yota"],
 ];
+const BYPASS_APPS = BYPASS_APPS_LIST.map(([name]) => name);
 
 // Сервисы «какой у меня адрес». Их спрашивают приложения и сайты, в том числе
 // российские, — и если вопрос ушёл через VPN, ответом будет адрес сервера: так
@@ -173,45 +232,6 @@ function cleanCidr(text) {
   return [...out].sort();
 }
 
-/** Списки с кэшированием на сутки. Недоступен источник — отдаём запасной список,
- *  но подписку не ломаем: неработающий VPN хуже неполного списка. */
-async function ruLists() {
-  // Каждый список возвращается вместе с тем, откуда он взялся: «live» —
-  // свежий из источника, «fallback» — запасной. Это видно в /health и в
-  // заголовке x-lists, и сторож на сервере сообщает о деградации в бот:
-  // раньше переход на запасной список случался молча.
-  const pull = async (url, clean, fallback, min) => {
-    try {
-      const answer = await fetch(url, {
-        cf: { cacheTtl: 86400, cacheEverything: true },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-      const list = clean(await answer.text());
-      if (list.length < min) throw new Error("список подозрительно короткий");
-      return { list, source: "live" };
-    } catch (err) {
-      return { list: fallback, source: "fallback", error: String(err && err.message || err) };
-    }
-  };
-  const [domains, cidr, ...blocked] = await Promise.all([
-    pull(IPLIST + "?format=text&data=domains&wildcard=1", cleanDomains, FALLBACK_DOMAINS, 20),
-    pull(IPLIST + "?format=text&data=cidr4", cleanCidr, [], 20),
-    ...BLOCKED_SOURCES.map((url) => pull(url, cleanBlocked, [], 5)),
-  ]);
-  return {
-    domains: domains.list,
-    cidr: cidr.list,
-    blocked: blockedInRu(blocked.flatMap((b) => b.list), domains.list),
-    status: {
-      domains: { source: domains.source, count: domains.list.length, error: domains.error },
-      cidr: { source: cidr.source, count: cidr.list.length, error: cidr.error },
-      blocked: blocked.map((b, i) => ({ url: BLOCKED_SOURCES[i], source: b.source,
-                                        count: b.list.length, error: b.error })),
-    },
-  };
-}
-
 // Заблокированное в России. Без этого российский сайт, который сам заблокирован
 // РКН (новостные, торренты, аниме — в .ru/.su таких десятки), попадал под
 // правило «российское напрямую» и просто не открывался. Берём два курируемых
@@ -248,6 +268,269 @@ function blockedInRu(blocked, ruDomains) {
     if (direct) out.add(d);
   }
   return [...out].sort();
+}
+
+// --- Источники и синхронизация ----------------------------------------------
+//
+// Списки качает сам воркер: по расписанию (SYNC_CRON) и по кнопке в админке.
+// Скачанное лежит в хранилище KV (биндинг LISTS), и подписка берёт готовое, а
+// не качает источники на каждый запрос. Плохой ответ источника — ошибка,
+// пустота, мусор, резкое сокращение — рабочий список не затирает: остаётся
+// последняя хорошая версия, ошибка видна в /health и в админке, а сторож на
+// VPN-сервере сообщает о ней в бот.
+//
+// Нет хранилища или LISTS_MODE=builtin — прежний путь: источники качаются
+// прямо на запрос с кэшем Cloudflare на сутки. Это же и откат одной переменной.
+
+const SYNC_CRON = "23 */6 * * *";          // deploy.sh ставит расписание отсюда
+const SYNC_EVERY = "каждые 6 часов";
+// Насколько список может сократиться за одну синхронизацию, прежде чем мы
+// заподозрим сбой источника, а не настоящую чистку.
+const MAX_SHRINK = 0.5;
+
+// list: "direct" — мимо VPN, "proxy" — через VPN. format: "domains" — домен
+// вместе с поддоменами, "cidr" — IPv4-сети. min — меньше строк источник не
+// отдаёт никогда; меньше — значит, отдал не то.
+const DEFAULT_SOURCES = [
+  { id: "opencck-domains", title: "opencck — российские домены", list: "direct", format: "domains",
+    url: IPLIST + "?format=text&data=domains&wildcard=1", min: 20, enabled: true },
+  { id: "opencck-cidr", title: "opencck — российские IP-сети", list: "direct", format: "cidr",
+    url: IPLIST + "?format=text&data=cidr4", min: 20, enabled: true },
+  { id: "itdoginfo", title: "itdoginfo — заблокированное в России", list: "proxy", format: "domains",
+    url: BLOCKED_SOURCES[0], min: 5, enabled: true },
+  { id: "antifilter", title: "antifilter community — заблокированное в России", list: "proxy", format: "domains",
+    url: BLOCKED_SOURCES[1], min: 5, enabled: true },
+];
+
+function cleanerFor(src) {
+  if (src.format === "cidr") return cleanCidr;
+  return src.list === "direct" ? cleanDomains : (text) => cleanBlocked(text).sort();
+}
+
+const errorText = (err) => String((err && err.message) || err);
+
+/** Скачать и почистить один источник. Бросает ошибку, если ответ негоден. */
+async function pullSource(src, { cacheTtl, timeout }) {
+  const answer = await fetch(src.url, {
+    cf: { cacheTtl, cacheEverything: true },
+    headers: { "user-agent": "vpn-subscriptions/1.0" },
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!answer.ok) throw new Error(`источник ответил HTTP ${answer.status}`);
+  const items = cleanerFor(src)(await answer.text());
+  if (items.length < (src.min || 1)) {
+    throw new Error(`список подозрительно короткий: ${items.length} строк при минимуме ${src.min || 1}`);
+  }
+  return items;
+}
+
+/** Из всех источников — то, что уходит в конфиг. */
+function compile(sources, itemsById) {
+  const pick = (list, format) => {
+    const out = new Set();
+    for (const s of sources) {
+      if (s.enabled !== false && s.list === list && s.format === format) {
+        for (const v of itemsById[s.id] || []) out.add(v);
+      }
+    }
+    return [...out].sort();
+  };
+  let domains = pick("direct", "domains");
+  // Ни одного российского домена — значит, все источники молчат с самого
+  // начала. Тогда запасной список: деградация честная, VPN не ломается.
+  const fallback = domains.length === 0;
+  if (fallback) domains = FALLBACK_DOMAINS.slice();
+  return {
+    domains,
+    cidr: pick("direct", "cidr"),
+    blocked: blockedInRu(pick("proxy", "domains"), domains),
+    blocked_cidr: pick("proxy", "cidr"),
+    fallback,
+  };
+}
+
+async function sourceList(env) {
+  const stored = env.LISTS ? await env.LISTS.get("sources", { type: "json" }) : null;
+  return Array.isArray(stored) && stored.length ? stored : DEFAULT_SOURCES;
+}
+
+const useStore = (env) => Boolean(env.LISTS) && env.LISTS_MODE !== "builtin";
+
+/** Прежний путь, без хранилища: всё качается на запрос, кэш Cloudflare — сутки. */
+async function liveLists(env) {
+  const sources = await sourceList(env);
+  const itemsById = {};
+  const status = await Promise.all(sources.map(async (s) => {
+    const base = { id: s.id, title: s.title, url: s.url, list: s.list, format: s.format, enabled: s.enabled !== false };
+    if (s.enabled === false) return { ...base, state: "off", count: 0 };
+    try {
+      itemsById[s.id] = await pullSource(s, { cacheTtl: 86400, timeout: 5000 });
+      return { ...base, state: "live", count: itemsById[s.id].length };
+    } catch (err) {
+      return { ...base, state: "fallback", count: 0, error: errorText(err) };
+    }
+  }));
+  return { ...compile(sources, itemsById), mode: "live", sources: status };
+}
+
+/** Синхронизация: скачать источники (все или выбранные), принять годное,
+ *  собрать итог и сохранить. Возвращает, что изменилось по каждому. */
+async function syncLists(env, ids, trigger) {
+  const sources = await sourceList(env);
+  const now = Math.floor(Date.now() / 1000);
+  const chosen = sources.filter((s) => s.enabled !== false && (!ids || ids.includes(s.id)));
+  const results = await Promise.all(chosen.map(async (s) => {
+    const prev = (await env.LISTS.get("src:" + s.id, { type: "json" })) || null;
+    const record = { ...(prev || {}), tried_at: now };
+    try {
+      const items = await pullSource(s, { cacheTtl: 300, timeout: 15000 });
+      const was = prev && prev.items ? prev.items : [];
+      if (was.length && items.length < was.length * MAX_SHRINK) {
+        throw new Error(`список сократился с ${was.length} до ${items.length} строк — похоже на сбой источника`);
+      }
+      const old = new Set(was), fresh = new Set(items);
+      Object.assign(record, {
+        items, count: items.length, state: "live", error: "", ok_at: now,
+        added: items.filter((v) => !old.has(v)).length,
+        removed: was.filter((v) => !fresh.has(v)).length,
+      });
+    } catch (err) {
+      // Последняя хорошая версия остаётся как была.
+      Object.assign(record, { state: prev && prev.items ? "kept" : "failed", error: errorText(err),
+                              added: 0, removed: 0 });
+    }
+    await env.LISTS.put("src:" + s.id, JSON.stringify(record));
+    return { id: s.id, title: s.title, state: record.state, count: record.count || 0,
+             added: record.added, removed: record.removed, error: record.error };
+  }));
+  const itemsById = {};
+  for (const s of sources) {
+    const rec = await env.LISTS.get("src:" + s.id, { type: "json" });
+    if (rec && rec.items) itemsById[s.id] = rec.items;
+  }
+  const compiled = { ...compile(sources, itemsById), at: now };
+  await env.LISTS.put("compiled", JSON.stringify(compiled));
+  const run = { at: now, trigger, results };
+  await env.LISTS.put("sync:last", JSON.stringify(run));
+  return run;
+}
+
+/** Состояние источников без самих списков — для /health и админки. */
+async function sourceStatus(env) {
+  const sources = await sourceList(env);
+  return Promise.all(sources.map(async (s) => {
+    const rec = (await env.LISTS.get("src:" + s.id, { type: "json" })) || {};
+    return { id: s.id, title: s.title, url: s.url, list: s.list, format: s.format, enabled: s.enabled !== false,
+             state: s.enabled === false ? "off" : (rec.state || "never"), count: rec.count || 0,
+             error: rec.error || "", ok_at: rec.ok_at || 0, tried_at: rec.tried_at || 0,
+             added: rec.added || 0, removed: rec.removed || 0 };
+  }));
+}
+
+/** Списки для подписки: из хранилища, а пока его не наполнили — по-старому. */
+async function ruLists(env) {
+  if (useStore(env)) {
+    const compiled = await env.LISTS.get("compiled", { type: "json", cacheTtl: 60 });
+    if (compiled && compiled.domains) return { ...compiled, mode: "kv" };
+  }
+  return liveLists(env);
+}
+
+/** /health: годится ли то, что раздаётся. Старые поля (domains, cidr,
+ *  blocked_ru) читают vpnctl status и сторож — их форма не меняется. */
+async function health(env) {
+  const ru = await ruLists(env);
+  const sources = ru.mode === "kv" ? await sourceStatus(env) : ru.sources;
+  const stale = (s) => ru.mode === "kv" && s.ok_at && Date.now() / 1000 - s.ok_at > 2 * 86400;
+  const bad = sources.filter((s) => s.enabled && (s.state !== "live" || stale(s)));
+  return {
+    ok: bad.length === 0 && !ru.fallback,
+    mode: ru.mode,
+    synced_at: ru.at || 0,
+    schedule: SYNC_CRON,
+    blocked_ru: ru.blocked.length,
+    domains: { count: ru.domains.length, source: ru.fallback ? "fallback" : "live" },
+    cidr: { count: ru.cidr.length },
+    sources,
+    problems: bad.map((s) => ({ id: s.id, title: s.title, state: s.state,
+                                error: s.error || (stale(s) ? "не обновлялся больше двух суток" : "") })),
+  };
+}
+
+// --- Админка ----------------------------------------------------------------
+//
+// Админка живёт на medbot, а запросы сюда подписывает помощник на VPN-сервере
+// (panel/lists-admin.py): общий ключ ADMIN_KEY есть только у него и у воркера,
+// на medbot его нет. Подпись — HMAC-SHA256 от времени, метода, пути и хеша
+// тела; время не старше 5 минут. Без ключа раздела /admin просто нет.
+
+const enc = (s) => new TextEncoder().encode(s);
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function adminAllowed(request, env, body) {
+  if (!env.ADMIN_KEY) return false;
+  const time = request.headers.get("x-admin-time") || "";
+  const sign = request.headers.get("x-admin-sign") || "";
+  if (!/^\d{10}$/.test(time) || Math.abs(Date.now() / 1000 - Number(time)) > 300) return false;
+  const url = new URL(request.url);
+  const message = `${time}\n${request.method}\n${url.pathname}\n${hex(await crypto.subtle.digest("SHA-256", enc(body)))}`;
+  const key = await crypto.subtle.importKey("raw", enc(env.ADMIN_KEY), { name: "HMAC", hash: "SHA-256" },
+                                            false, ["sign"]);
+  const want = hex(await crypto.subtle.sign("HMAC", key, enc(message)));
+  if (want.length !== sign.length) return false;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sign.charCodeAt(i);
+  return diff === 0;
+}
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+});
+
+async function admin(request, env, path) {
+  const body = request.method === "POST" ? await request.text() : "";
+  if (!(await adminAllowed(request, env, body))) return new Response("not found\n", { status: 404 });
+  if (!env.LISTS) return json({ error: "у воркера нет хранилища LISTS" }, 503);
+
+  if (request.method === "GET" && path === "state") {
+    return json({
+      mode: useStore(env) ? "kv" : "builtin",
+      schedule: { cron: SYNC_CRON, text: SYNC_EVERY },
+      sources: await sourceStatus(env),
+      compiled: await (async () => {
+        const c = await env.LISTS.get("compiled", { type: "json" });
+        return c ? { at: c.at, domains: c.domains.length, cidr: c.cidr.length, blocked: c.blocked.length,
+                     blocked_cidr: (c.blocked_cidr || []).length, fallback: c.fallback } : null;
+      })(),
+      last_sync: await env.LISTS.get("sync:last", { type: "json" }),
+      apps: BYPASS_APPS_LIST,
+      builtin: { ru_tlds: RU_TLDS, fallback_domains: FALLBACK_DOMAINS.length, ip_check: IP_CHECK_DOMAINS },
+    });
+  }
+  if (request.method === "GET" && path === "entries") {
+    const sources = await sourceList(env);
+    const items = {};
+    for (const s of sources) {
+      const rec = await env.LISTS.get("src:" + s.id, { type: "json" });
+      items[s.id] = rec && rec.items ? rec.items : [];
+    }
+    const compiled = (await env.LISTS.get("compiled", { type: "json" })) || {};
+    return json({ sources: sources.map(({ id, title, list, format }) => ({ id, title, list, format })),
+                  items, blocked_effective: compiled.blocked || [], domains_effective: compiled.domains || [],
+                  builtin: { ru_tlds: RU_TLDS, fallback_domains: FALLBACK_DOMAINS, ip_check: IP_CHECK_DOMAINS },
+                  apps: BYPASS_APPS_LIST });
+  }
+  if (request.method === "POST" && path === "sync") {
+    let ids = null;
+    try {
+      const asked = JSON.parse(body || "{}").ids;
+      if (Array.isArray(asked) && asked.length) ids = asked.map(String);
+    } catch (err) {
+      return json({ error: "тело — JSON вида {\"ids\": [...]}" }, 400);
+    }
+    return json(await syncLists(env, ids, "admin"));
+  }
+  return json({ error: "нет такого действия" }, 404);
 }
 
 /** Исходящие: только Hysteria2 по UDP.
@@ -302,7 +585,13 @@ function singboxConfig(uuid, env, ru) {
     { ...blockedMatch, query_type: ["A", "AAAA"], action: "route", server: "dns-fake" },
     { ...blockedMatch, action: "route", server: "dns-proxy" },
   ] : [];
-  const blockedRoute = blocked.length ? [{ ...blockedMatch, action: "route", outbound: "proxy" }] : [];
+  // Отдельные IP-сети «через VPN» — только в маршрутах: в DNS-правилах ip_cidr
+  // значит другое (адрес в ответе), там им делать нечего.
+  const blockedCidr = ru.blocked_cidr || [];
+  const blockedRoute = blocked.length || blockedCidr.length ? [{
+    ...(blocked.length ? blockedMatch : {}), ...(blockedCidr.length ? { ip_cidr: blockedCidr } : {}),
+    action: "route", outbound: "proxy",
+  }] : [];
   // Сервисы «какой у меня адрес» — напрямую, и имя резолвим по-настоящему.
   const ipCheck = { domain: IP_CHECK_DOMAINS, domain_suffix: IP_CHECK_DOMAINS.map((d) => "." + d) };
 
@@ -427,6 +716,11 @@ function singboxConfig(uuid, env, ru) {
   };
 }
 
+// Метка версии кода: её ставит deploy.sh, и по ней он ждёт, пока Cloudflare
+// начнёт отдавать новую версию, — только потом сбрасывает кэш зеркала. Иначе
+// зеркало успевало закэшировать на час ещё старую подписку.
+const versionHeaders = (env) => (env.WORKER_VERSION ? { "x-worker-version": env.WORKER_VERSION } : {});
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -434,20 +728,22 @@ export default {
 
     if (parts.length === 0) {
       return new Response(instructionPage(url.host), {
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...versionHeaders(env) },
       });
     }
 
-    // Состояние списков: откуда взялись и сколько их. Его раз в несколько
-    // часов проверяет сторож на VPN-сервере (panel/watchdog.py) и сообщает в
-    // бот, если генератор перешёл на запасной список. Ключей здесь нет.
+    // Состояние списков: откуда взялись, когда обновлялись, где ошибка. Его
+    // раз в несколько часов проверяет сторож на VPN-сервере (panel/watchdog.py)
+    // и сообщает в бот о сбое источника. Ключей здесь нет.
     if (parts.length === 1 && parts[0] === "health") {
-      const ru = await ruLists();
-      const body = JSON.stringify({ ok: ru.status.domains.source === "live" && ru.status.cidr.source === "live",
-                                    blocked_ru: ru.blocked.length, ...ru.status }, null, 2);
-      return new Response(body, {
-        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      return new Response(JSON.stringify(await health(env), null, 2), {
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+                   ...versionHeaders(env) },
       });
+    }
+
+    if (parts.length === 2 && parts[0] === "admin") {
+      return admin(request, env, parts[1]);
     }
 
     const [kind, uuid] = parts;
@@ -456,9 +752,8 @@ export default {
     }
 
     if (kind === "sub") {
-      const ru = await ruLists();
+      const ru = await ruLists(env);
       const body = JSON.stringify(singboxConfig(uuid.toLowerCase(), env, ru), null, 2);
-      const s = ru.status;
       return new Response(body, {
         headers: {
           "content-type": "application/json; charset=utf-8",
@@ -466,7 +761,9 @@ export default {
           // Имя профиля в приложении и интервал обновления подписки.
           "profile-title": "VPN",
           "profile-update-interval": "24",
-          "x-lists": `domains=${s.domains.source}:${s.domains.count} cidr=${s.cidr.source}:${s.cidr.count} blocked_ru=${ru.blocked.length}`,
+          "x-lists": `mode=${ru.mode} domains=${ru.domains.length}${ru.fallback ? ":fallback" : ""} ` +
+                     `cidr=${ru.cidr.length} blocked_ru=${ru.blocked.length}`,
+          ...versionHeaders(env),
         },
       });
     }
@@ -480,6 +777,11 @@ export default {
     }
 
     return new Response("not found\n", { status: 404 });
+  },
+
+  // Расписание (SYNC_CRON): синхронизация всех источников.
+  async scheduled(event, env, ctx) {
+    if (env.LISTS) ctx.waitUntil(syncLists(env, null, "cron"));
   },
 };
 

@@ -35,7 +35,7 @@ import urllib.parse
 from typing import Any
 
 from . import admin_pages as pages
-from . import log, modes
+from . import log, modes, routing
 from .admin_ops import ISSUE_KINDS, NAME_RE, Ops
 from .admin_ui import clock, document, esc, flash, icon, shell
 from .stats import Stats
@@ -270,6 +270,8 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
                     return self.render(session, pages.devices_page(c))
                 if path == "/addresses":
                     return self.render(session, pages.addresses(c))
+                if path == "/routing":
+                    return self.render(session, pages.routing_page(c))
                 if path == "/server":
                     return self.render(session, pages.server_page(c))
                 if path == "/health":
@@ -396,6 +398,12 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
                     return job(ops.rotate_job(mode, form.get("zone", "") if mode == modes.MOVE else ""))
             if action == "probe":
                 return job(ops.probe_job())
+            if action == "lists.sync":
+                source = form.get("source", "")
+                if source and not routing.SOURCE_ID_RE.match(source):
+                    session["flash"] = flash("bad", "Неизвестный источник.")
+                    return self.redirect("/routing")
+                return job(ops.routing_sync(source))
             if action == "auto.pause":
                 return done(ops.auto_pause(form.get("on") == "1"))
             if action == "auto.mode":

@@ -22,6 +22,7 @@
 | Telegram-бот | сервер medbot (91.218.115.82), `vpn-rotator.service`, код в `/opt/vpn-rotator` | только через `vpnctl bot-*` |
 | Статистика | medbot, `/var/lib/vpn-rotator/stats.db` (SQLite, почасово: адрес × протокол × клиент) | `rotator/stats.py`; снимок с VPN-сервера — `panel/stats-snapshot.py` раз в 5 мин |
 | Веб-админка | https://admin.mos8.online → nginx на medbot → бот на 127.0.0.1:8787 | вход — TOTP, секрет выпускает `/admin` в боте; `rotator/admin.py` (вход, маршруты, подтверждения), `admin_pages.py` (страницы), `admin_ops.py` (действия — те же, что у бота), `admin_ui.py` (дизайн-система, графики SVG) |
+| Списки маршрутизации | генератор подписок, хранилище Cloudflare KV `vpn-subscriptions-lists` | синхронизация по расписанию воркера (`SYNC_CRON`, каждые 6 ч) и из админки («Маршруты»); админка ходит через `panel/lists-admin.py` на VPN-сервере (ключ `/opt/panel/lists-admin.key`, на medbot его нет) |
 
 Скрипты панели работают из `/opt/panel` — это копии `panel/` из репозитория.
 
@@ -59,11 +60,20 @@ vpnctl bot-logs [N]  журнал бота
   российское напрямую, заблокированное в РФ (даже в .ru) — через VPN, QUIC — отказ с `no_drop`.
 - Заблокированное: курируемые списки itdoginfo (Russia/inside) и antifilter
   community, из них берутся только домены, попадающие под «российское».
-- `https://origin.mos8.online/health` — состояние списков (live или fallback).
-- Списки российского: зоны .ru/.su/.рф и др. зашиты в `RU_TLDS`; домены и
-  IP-сети — с russia.iplist.opencck.org (кэш Cloudflare сутки), при сбое —
-  `FALLBACK_DOMAINS`. Android-приложения банков и госсервисов — `BYPASS_APPS`
-  (идут мимо VPN целиком). Новый банк — добавить пакет туда и `vpnctl ship`.
+- `https://origin.mos8.online/health` — состояние списков: режим (kv/live), источники, `problems`.
+- Списки: зоны .ru/.su/.рф и др. зашиты в `RU_TLDS`; домены и IP-сети России —
+  opencck, заблокированное — itdoginfo и antifilter (`DEFAULT_SOURCES`). Воркер
+  качает их сам по расписанию и кладёт в KV; подписка берёт готовое. Плохой ответ
+  источника (ошибка, пустота, мусор, сокращение вдвое) рабочий список не затирает —
+  остаётся последняя хорошая версия, ошибка видна в `/health`, сторож шлёт тревогу.
+  Пустое хранилище — подписка качает источники на запрос, как раньше.
+  Откат на работу без хранилища: `LISTS_MODE=builtin vpnctl worker`; обратно — `vpnctl worker`.
+  Ручная синхронизация: `/opt/panel/lists-admin.py sync [id]`, состояние — `... state`.
+- Android-приложения мимо VPN — `BYPASS_APPS_LIST` (пакет и название; только
+  проверенные по RuStore/Google Play, без браузеров). Идут мимо VPN целиком
+  (`exclude_package`) и вторым рубежом `package_name → direct`.
+- Сервисы «какой у меня адрес» (`IP_CHECK_DOMAINS`) — напрямую: иначе они
+  отвечают приложениям адресом сервера.
 - Параметры воркер получает при выкатке из `/opt/panel/hysteria2.env`; из
   `/opt/panel/reality-params.env` берётся только домен (HOST).
 

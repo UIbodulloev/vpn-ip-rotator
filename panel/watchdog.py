@@ -279,6 +279,31 @@ def oom_priorities() -> str:
 
 # --- Проход -------------------------------------------------------------------
 
+def lists_verdict(health: dict) -> tuple[str, str]:
+    """(строка для отчёта, текст тревоги или пусто) по ответу /health генератора.
+
+    Новый генератор держит списки в хранилище и перечисляет источники с
+    ошибками в `problems`: при сбое источника он раздаёт последнюю хорошую
+    версию, а не запасную. Старый ответ (без `problems`) тоже понимаем."""
+    if "problems" in health:
+        bad = health.get("problems") or []
+        names = [f"{p.get('title') or p.get('id')}: {p.get('error') or p.get('state')}" for p in bad]
+        if health.get("domains", {}).get("source") == "fallback":
+            names.append("российских доменов нет ни в одном источнике — раздаётся запасной список")
+        if not names:
+            return "свежие", ""
+        return ("ошибки: " + "; ".join(names))[:300], (
+            "генератор подписок не смог обновить списки маршрутизации — " + "; ".join(names)
+            + ". Раздаётся последняя хорошая версия, VPN работает. Подробности — в админке, раздел «Маршруты»")[:600]
+    bad = [name for name in ("domains", "cidr") if health.get(name, {}).get("source") != "live"]
+    bad += [b["url"].split("/")[2] for b in health.get("blocked", []) if b.get("source") != "live"]
+    if not bad:
+        return "свежие", ""
+    return "запасные: " + ", ".join(bad), (
+        "генератор подписок не смог обновить списки (" + ", ".join(bad)
+        + ") и раздаёт запасные. VPN работает, но часть российского может идти через сервер")
+
+
 def check() -> None:
     state = load_state()
     now = time.time()
@@ -419,13 +444,9 @@ def check() -> None:
             req = urllib.request.Request(HEALTH_URL, headers={"User-Agent": "vpn-watchdog/1.0"})
             with urllib.request.urlopen(req, timeout=20) as answer:
                 health = json.loads(answer.read().decode())
-            bad = [name for name in ("domains", "cidr") if health.get(name, {}).get("source") != "live"]
-            bad += [b["url"].split("/")[2] for b in health.get("blocked", []) if b.get("source") != "live"]
-            report["списки"] = "свежие" if not bad else "запасные: " + ", ".join(bad)
-            if bad:
-                tight("lists", "генератор подписок не смог обновить списки (" + ", ".join(bad)
-                      + ") и раздаёт запасные. VPN работает, но часть российского может "
-                      "идти через сервер")
+            report["списки"], alarm = lists_verdict(health)
+            if alarm:
+                tight("lists", alarm)
         except (OSError, ValueError) as exc:
             report["списки"] = f"не проверить: {exc}"
 

@@ -6,7 +6,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import modes
+from . import modes, routing
 from .admin_ops import ISSUE_KINDS, Ops
 from .admin_ui import (PROTO_NAME, PROTO_ORDER, ago, area, avatar, badge, bar_list, button, change, day,
                        donut, esc, flash, head, icon, kpi, kv, legend, seg, size, span, stacked_bars, when)
@@ -697,3 +697,157 @@ def confirm_page(c: Ctx, title: str, text: str, form: dict[str, str], danger: bo
             f'<div class="actions"><button class="btn {"danger solid" if danger else "primary"}">Да, выполнить</button>'
             f'<a class="btn" href="{esc(back)}">Отмена</a></div></form></div>')
     return title, "", head(title, "Подтвердите действие") + body
+
+
+# --- Маршруты -------------------------------------------------------------------
+
+def routing_page(c: Ctx) -> tuple[str, str, str]:
+    """Списки маршрутизации: источники, записи, приложения мимо VPN."""
+    tab = c.q.get("tab", "sources")
+    if tab not in ("sources", "entries", "apps"):
+        tab = "sources"
+    out = [c.note]
+    try:
+        st = c.ops.routing_state()
+    except Exception as exc:                                   # noqa: BLE001
+        out += [head("Маршруты", "что идёт мимо VPN, а что — через него"),
+                flash("bad", f"Генератор подписок не ответил: {esc(exc)}. Сам VPN это не затрагивает — "
+                             "телефоны продолжают работать с последними списками.")]
+        return "Маршруты", "/routing", "".join(out)
+
+    sched = st.get("schedule") or {}
+    last = st.get("last_sync") or {}
+    comp = st.get("compiled") or {}
+    sources = st.get("sources") or []
+    out.append(head("Маршруты", f"что идёт мимо VPN, а что — через него · автообновление "
+                                f"{esc(sched.get('text', '—'))}",
+                    button("lists.sync", "Синхронизировать всё", c.csrf, cls="btn primary", ic="refresh")))
+    if st.get("mode") != "kv":
+        out.append(flash("warn", "Генератор работает без хранилища (откат <code>LISTS_MODE=builtin</code>): "
+                                 "подписка качает источники сама, как раньше. Вернуть — <code>vpnctl worker</code>."))
+    for s in sources:
+        if s.get("state") in ("kept", "failed"):
+            out.append(flash("bad", f"<b>{esc(s['title'])}</b>: {esc(s.get('error') or 'ошибка')}. "
+                                    + ("Раздаётся последняя хорошая версия." if s["state"] == "kept" else
+                                       "Хорошей версии ещё не было.")))
+    if comp.get("fallback"):
+        out.append(flash("warn", "Ни один источник не дал российских доменов — раздаётся встроенный запасной список."))
+
+    out.append('<div class="grid g4">')
+    out.append(kpi("Мимо VPN", f"{comp.get('domains', 0)}<span class='muted' style='font-size:16px'> доменов</span>",
+                   f"и {comp.get('cidr', 0)} IP-сетей · плюс зоны .ru, .рф и др.", "globe"))
+    out.append(kpi("Через VPN", f"{comp.get('blocked', 0)}<span class='muted' style='font-size:16px'> доменов</span>",
+                   "заблокированные в России, которые иначе ушли бы напрямую", "shield"))
+    out.append(kpi("Приложения мимо VPN", str(len(st.get("apps") or [])), "только на Android", "people"))
+    out.append(kpi("Синхронизация", ago(last.get("at"), c.now) if last else "ещё не было",
+                   f"{esc(routing.TRIGGER_TITLES.get(last.get('trigger'), ''))} · дальше "
+                   f"{esc(sched.get('text', ''))}", "refresh"))
+    out.append("</div>")
+    out.append('<div class="toolbar sec">' + seg([("sources", link("/routing", tab="sources"), "Источники"),
+                                                  ("entries", link("/routing", tab="entries"), "Записи"),
+                                                  ("apps", link("/routing", tab="apps"), "Приложения")], tab) + "</div>")
+    body = {"sources": _routing_sources, "entries": _routing_entries, "apps": _routing_apps}[tab]
+    out.append(body(c, st))
+    return "Маршруты", "/routing", "".join(out)
+
+
+def _routing_sources(c: Ctx, st: dict) -> str:
+    rows = ['<div class="row r4 headrow"><span>Источник</span><span class="hide-m">Список</span>'
+            '<span class="hide-m">Состояние</span><span class="r">Записей</span></div>']
+    for s in st.get("sources") or []:
+        state, cls = routing.STATE_TITLES.get(s.get("state"), (s.get("state"), ""))
+        when_ok = f" · обновлён {ago(s['ok_at'], c.now)}" if s.get("ok_at") else ""
+        change_ = (f" · последняя синхронизация +{s.get('added', 0)} / −{s.get('removed', 0)}"
+                   if s.get("state") == "live" and s.get("tried_at") else "")
+        err = f'<br><span class="small" style="color:var(--bad)">{esc(s["error"])}</span>' if s.get("error") else ""
+        rows.append(
+            f'<div class="row r4"><div class="who"><div><b>{esc(s["title"])}</b>'
+            f'<span class="mono small">{esc(s.get("url", ""))}</span>'
+            f'<span class="m-only">{badge(routing.LIST_TITLES.get(s["list"], s["list"]))} {badge(state, cls)}</span>'
+            f'{err}</div></div>'
+            f'<div class="hide-m">{badge(routing.LIST_TITLES.get(s["list"], s["list"]))}<br>'
+            f'<span class="muted small">{esc(routing.FORMAT_TITLES.get(s.get("format"), s.get("format")))}</span></div>'
+            f'<div class="hide-m">{badge(state, cls)}<br><span class="muted small">{esc((when_ok + change_)[3:])}'
+            f'</span></div>'
+            f'<div class="r"><b class="num">{s.get("count", 0)}</b><br>'
+            f'{button("lists.sync", "Обновить", c.csrf, {"source": s["id"]}, "btn sm", "refresh")}</div></div>')
+    sched = st.get("schedule") or {}
+    b = st.get("builtin") or {}
+    info = kv([("Автообновление", f"{esc(sched.get('text', '—'))} <span class='muted'>(cron {esc(sched.get('cron', ''))}"
+                                  ", UTC)</span>"),
+               ("Если источник сбоит", "его список не затирается: остаётся последняя хорошая версия, "
+                                        "а сторож присылает тревогу в Telegram"),
+               ("Резкое сокращение", "список, ставший вдвое короче, считается сбоем источника"),
+               ("Встроено в генератор", f"зоны {esc(' '.join(b.get('ru_tlds') or []))} — мимо VPN; "
+                                        f"{len(b.get('ip_check') or [])} сервисов «какой у меня адрес» — мимо VPN"),
+               ("Запасной список", f"{b.get('fallback_domains', 0)} доменов — только если все источники "
+                                   "российских доменов молчат с самого начала"),
+               ("До телефонов", "при следующем обновлении подписки; зеркало держит копию до часа")])
+    return (f'<div class="list">{"".join(rows)}</div>'
+            f'<div class="card sec"><h2>Как обновляются списки</h2>{info}</div>')
+
+
+def _routing_entries(c: Ctx, st: dict) -> str:
+    try:
+        rows = c.ops.routing_rows()
+    except Exception as exc:                                   # noqa: BLE001
+        return flash("bad", f"Записи не получить: {esc(exc)}")
+    lst, src, kind, q = (c.q.get(k, "") for k in ("list", "source", "kind", "q"))
+    try:
+        page = int(c.q.get("p", "1") or 1)
+    except ValueError:
+        page = 1
+    found = routing.search(rows, q=q, lst=lst, source=src, kind=kind, page=page)
+    n = routing.counts(rows)
+    keep = {"tab": "entries", "q": q, "source": src, "kind": kind}
+    filters = seg([("", link("/routing", **keep, list=""), f"Все {len(rows)}"),
+                   ("direct", link("/routing", **keep, list="direct"), f"Мимо VPN {n['direct']}"),
+                   ("proxy", link("/routing", **keep, list="proxy"), f"Через VPN {n['proxy']}")], lst)
+    names = {s["id"]: s["title"] for s in st.get("sources") or []} | routing.BUILTIN
+
+    def options(current: str, pairs: list[tuple[str, str]]) -> str:
+        return "".join(f'<option value="{esc(k)}"{" selected" if k == current else ""}>{esc(v)}</option>'
+                       for k, v in pairs)
+    form = (f'<form class="filters" method="get" action="/routing"><input type="hidden" name="tab" value="entries">'
+            f'<input type="hidden" name="list" value="{esc(lst)}">'
+            f'<div class="search"><input name="q" value="{esc(q)}" placeholder="Домен, зона или IP" type="search"></div>'
+            f'<select name="source">{options(src, [("", "Все источники")] + list(names.items()))}</select>'
+            f'<select name="kind">{options(kind, [("", "Все типы")] + list(routing.KIND_TITLES.items()))}</select>'
+            f'<button class="btn">Найти</button></form>')
+    items = ['<div class="row r4 headrow"><span>Запись</span><span class="hide-m">Тип</span>'
+             '<span class="hide-m">Откуда</span><span class="r">Что делает</span></div>']
+    for r in found["rows"]:
+        cls = "ok" if r["list"] == "direct" else ("warn" if r["effect"].endswith("действует") else "")
+        items.append(
+            f'<div class="row r4"><div class="who"><div><b class="mono">{esc(r["value"])}</b>'
+            f'<span class="m-only">{esc(routing.KIND_TITLES[r["kind"]])} · {esc(", ".join(r["titles"]))}</span>'
+            f'</div></div><div class="hide-m small">{esc(routing.KIND_TITLES[r["kind"]])}</div>'
+            f'<div class="hide-m small">{esc(", ".join(r["titles"]))}</div>'
+            f'<div class="r">{badge(r["effect"], cls)}</div></div>')
+    if not found["rows"]:
+        items.append('<div class="empty">ничего не нашлось</div>')
+    pager = ""
+    if found["pages"] > 1:
+        prev = (f'<a class="btn sm" href="{link("/routing", **keep, list=lst, p=found["page"] - 1)}">← Назад</a>'
+                if found["page"] > 1 else "")
+        nxt = (f'<a class="btn sm" href="{link("/routing", **keep, list=lst, p=found["page"] + 1)}">Дальше →</a>'
+               if found["page"] < found["pages"] else "")
+        pager = f'<div class="pager">{prev}<span class="muted small">стр. {found["page"]} из {found["pages"]}</span>{nxt}</div>'
+    return (f'<div class="toolbar">{filters}</div>{form}'
+            f'<p class="muted small">Найдено {found["total"]}. «Через VPN и без правила» — заблокированное '
+            f'вне российских зон: оно и так идёт через VPN, отдельное правило ему не нужно.</p>'
+            f'<div class="list">{"".join(items)}</div>{pager}')
+
+
+def _routing_apps(c: Ctx, st: dict) -> str:
+    apps = st.get("apps") or []
+    rows = ['<div class="row r2 headrow"><span>Приложение</span><span class="r">Имя пакета</span></div>']
+    for name, title in apps:
+        rows.append(f'<div class="row r2"><div class="who"><div><b>{esc(title)}</b>'
+                    f'<span class="m-only mono">{esc(name)}</span></div></div>'
+                    f'<div class="r hide-m mono small">{esc(name)}</div></div>')
+    return (f'<p class="muted small">Эти Android-приложения идут мимо VPN целиком и не видят адрес сервера. '
+            f'На iPhone так нельзя — там помогают только списки доменов. Браузеров здесь нет намеренно: '
+            f'через них открывают заблокированное. Сейчас список меняется в коде '
+            f'(<code>subs/worker.js</code>), правка из админки — следующий шаг.</p>'
+            f'<div class="list">{"".join(rows)}</div>')

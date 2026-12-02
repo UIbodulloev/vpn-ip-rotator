@@ -84,20 +84,59 @@ ZONE_ID="${CF_ZONE_ID:-$(api GET "/zones?name=$ZONE_NAME" | jq_get 'd["result"][
 say "account $ACCOUNT_ID, зона $ZONE_NAME"
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+
+
+# Хранилище списков (KV). Нет права «Workers KV Storage: Edit» у токена —
+# выкатываемся без него: подписка работает по-старому, админке списков нет.
+KV_TITLE="${KV_TITLE:-$SCRIPT_NAME-lists}"
+KV_ID=$(api GET "/accounts/$ACCOUNT_ID/storage/kv/namespaces?per_page=100" | KV_TITLE="$KV_TITLE" python3 -c '
+import json,os,sys
+d=json.loads(sys.stdin.read() or "{}")
+print(next((n["id"] for n in d.get("result") or [] if n.get("title")==os.environ["KV_TITLE"]), ""))')
+if [[ -z "$KV_ID" ]]; then
+    KV_ID=$(api POST "/accounts/$ACCOUNT_ID/storage/kv/namespaces" -H 'Content-Type: application/json' \
+        --data "{\"title\":\"$KV_TITLE\"}" | jq_get 'd["result"]["id"]')
+    [[ -n "$KV_ID" ]] && say "создал хранилище списков $KV_TITLE"
+fi
+[[ -n "$KV_ID" ]] || warn "хранилища списков нет (у токена нет права Workers KV Storage: Edit?) — списки по-старому"
+
+# Ключ админки списков: общий у воркера и panel/lists-admin.py на этом сервере.
+# Создаётся один раз и дальше не меняется; на medbot его нет.
+ADMIN_KEY_FILE="${ADMIN_KEY_FILE:-/opt/panel/lists-admin.key}"
+ADMIN_KEY=""
+if [[ -d "$(dirname "$ADMIN_KEY_FILE")" ]]; then
+    if [[ ! -s "$ADMIN_KEY_FILE" ]]; then
+        (umask 077; python3 -c 'import secrets;print(secrets.token_hex(32))' > "$ADMIN_KEY_FILE")
+        say "создал ключ админки списков $ADMIN_KEY_FILE"
+    fi
+    ADMIN_KEY=$(cat "$ADMIN_KEY_FILE")
+fi
+# Откат на прежнюю работу без хранилища: LISTS_MODE=builtin vpnctl worker
+LISTS_MODE="${LISTS_MODE:-kv}"
+# Метка версии: код и настройки. По ней ниже ждём, пока Cloudflare начнёт
+# отдавать именно эту выкатку, — откат одной переменной тоже меняет метку.
+WORKER_VERSION=$( { cat "$HERE/worker.js"; echo "$LISTS_MODE $KV_ID $VPN_HOST $VPN_HY2_PORT $VPN_HY2_PORTS" \
+    "$VPN_HY2_UP $VPN_HY2_DOWN $VPN_HY2_OBFS"; } | sha256sum | cut -c1-12)
 # Параметры Reality едут биндингами: в коде Worker их нет, менять можно
 # переразвёртыванием, не трогая логику.
 VPN_HOST="$VPN_HOST" VPN_PORT="$VPN_PORT" VPN_PUBLIC_KEY="$VPN_PUBLIC_KEY" \
 VPN_SHORT_ID="$VPN_SHORT_ID" VPN_SNI="$VPN_SNI" VPN_FINGERPRINT="$VPN_FINGERPRINT" \
 VPN_HY2_PORT="$VPN_HY2_PORT" VPN_HY2_OBFS="$VPN_HY2_OBFS" \
 VPN_HY2_PORTS="$VPN_HY2_PORTS" VPN_HY2_UP="$VPN_HY2_UP" VPN_HY2_DOWN="$VPN_HY2_DOWN" \
-COMPAT_DATE="$COMPAT_DATE" python3 > "$TMP/metadata.json" <<'PYEOF'
+COMPAT_DATE="$COMPAT_DATE" WORKER_VERSION="$WORKER_VERSION" LISTS_MODE="$LISTS_MODE" \
+KV_ID="$KV_ID" ADMIN_KEY="$ADMIN_KEY" python3 > "$TMP/metadata.json" <<'PYEOF'
 import json, os
 keys = ("VPN_HOST","VPN_PORT","VPN_PUBLIC_KEY","VPN_SHORT_ID","VPN_SNI","VPN_FINGERPRINT",
         "VPN_HY2_PORT","VPN_HY2_OBFS","VPN_HY2_PORTS","VPN_HY2_UP","VPN_HY2_DOWN")
 print(json.dumps({
     "main_module": "worker.js",
     "compatibility_date": os.environ["COMPAT_DATE"],
-    "bindings": [{"type": "plain_text", "name": k, "text": os.environ[k]} for k in keys],
+    "bindings": [{"type": "plain_text", "name": k, "text": os.environ[k]} for k in keys]
+                + [{"type": "plain_text", "name": k, "text": os.environ[k]} for k in ("WORKER_VERSION", "LISTS_MODE")]
+                + ([{"type": "kv_namespace", "name": "LISTS", "namespace_id": os.environ["KV_ID"]}]
+                   if os.environ.get("KV_ID") else [])
+                + ([{"type": "secret_text", "name": "ADMIN_KEY", "text": os.environ["ADMIN_KEY"]}]
+                   if os.environ.get("ADMIN_KEY") else []),
 }))
 PYEOF
 
@@ -131,23 +170,38 @@ else
     check_ok "$(api POST "/zones/$ZONE_ID/workers/routes" -H 'Content-Type: application/json' --data "$BODY")" "создание маршрута"
 fi
 
+# Расписание синхронизации списков — из самого worker.js (SYNC_CRON).
+CRON=$(grep -oE '^const SYNC_CRON = "[^"]+"' "$HERE/worker.js" | cut -d'"' -f2)
+if [[ -n "$KV_ID" && -n "$CRON" ]]; then
+    check_ok "$(api PUT "/accounts/$ACCOUNT_ID/workers/scripts/$SCRIPT_NAME/schedules" \
+        -H 'Content-Type: application/json' --data "[{\"cron\":\"$CRON\"}]")" "расписание синхронизации"
+    say "синхронизация списков по расписанию: $CRON (UTC)"
+fi
+
+say "проверяю"
+PROBE="00000000-0000-4000-8000-000000000000"
+# Ждём не просто ответа, а ответа НОВОГО кода: Cloudflare разносит выкатку
+# по своим серверам не мгновенно, и в первые секунды ещё отвечает старый.
+SEEN=""
+for _ in $(seq 1 24); do
+    CODE=$(curl -sS -o "$TMP/sub.json" -D "$TMP/sub.head" -w '%{http_code}' --max-time 10 \
+        "https://$HOSTNAME_ARG/sub/$PROBE" || true)
+    SEEN=$(grep -i '^x-worker-version:' "$TMP/sub.head" 2>/dev/null | tr -d '\r' | awk '{print $2}')
+    [[ "$CODE" == "200" && "$SEEN" == "$WORKER_VERSION" ]] && break
+    sleep 5
+done
+[[ "$SEEN" == "$WORKER_VERSION" ]] || warn "новая версия ($WORKER_VERSION) за 2 минуты так и не показалась (видна ${SEEN:-без метки})"
+
 # Зеркало на VPN-сервере держит ответы воркера час. Без сброса кэша люди ещё
 # час читают старую инструкцию и качают старый профиль — а выглядит это так,
-# будто развёртывание не сработало.
+# будто развёртывание не сработало. Сбрасываем только теперь, когда новый код
+# уже отвечает: раньше зеркало успевало закэшировать на час старую версию.
 MIRROR_CACHE=/var/cache/sub-mirror
 if [[ -d "$MIRROR_CACHE" ]]; then
     COUNT=$(find "$MIRROR_CACHE" -type f | wc -l | tr -d ' ')
     find "$MIRROR_CACHE" -type f -delete
     say "сбросил кэш зеркала: $COUNT файл(ов)"
 fi
-
-say "проверяю"
-PROBE="00000000-0000-4000-8000-000000000000"
-for _ in $(seq 1 20); do
-    CODE=$(curl -sS -o "$TMP/sub.json" -w '%{http_code}' --max-time 10 "https://$HOSTNAME_ARG/sub/$PROBE" || true)
-    [[ "$CODE" == "200" ]] && break
-    sleep 5
-done
 echo
 if [[ "${CODE:-}" == "200" ]]; then
     say "подписка отвечает: https://$HOSTNAME_ARG/sub/<uuid>"
@@ -249,6 +303,25 @@ if [[ "$CODE" == "200" ]]; then
     fi
 else
     warn "страница инструкции не ответила (код ${CODE:-нет})"
+fi
+# Синхронизация списков сразу после выкатки: проверяет весь путь админки
+# (ключ, подпись, хранилище) и наполняет хранилище, если оно пустое. Не вышло —
+# VPN это не ломает: подписка без хранилища работает по-старому.
+LISTS_ADMIN="$HERE/../panel/lists-admin.py"
+if [[ -n "$KV_ID" && -n "$ADMIN_KEY" && -f "$LISTS_ADMIN" ]]; then
+    if python3 "$LISTS_ADMIN" sync > "$TMP/sync.json" 2>"$TMP/sync.err"; then
+        python3 - "$TMP/sync.json" <<'PYEOF'
+import json, sys
+run = json.load(open(sys.argv[1]))
+for r in run["results"]:
+    state = {"live": "ок", "kept": "ОШИБКА, оставлен прежний", "failed": "ОШИБКА"}.get(r["state"], r["state"])
+    print(f"  {r['title']}: {r['count']} строк (+{r.get('added') or 0} / −{r.get('removed') or 0}), {state}"
+          + (f" — {r['error']}" if r.get("error") else ""))
+PYEOF
+        say "списки синхронизированы и лежат в хранилище"
+    else
+        warn "синхронизация списков не прошла: $(head -c 300 "$TMP/sync.err")"
+    fi
 fi
 echo
 echo "Страница для пользователей: https://$HOSTNAME_ARG/"

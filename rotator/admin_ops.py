@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from . import log, modes, remote, ui
+from . import log, modes, remote, routing, ui
 
 logger = log.get("admin")
 
@@ -400,3 +400,39 @@ class Ops:
             self.bot.status_text())}[what]
         threading.Thread(target=fn, daemon=True).start()
         return True, "Отчёт придёт вам в Telegram через несколько секунд."
+
+    # --- списки маршрутизации -------------------------------------------------
+    # Живут в генераторе подписок; сюда — через помощника на VPN-сервере
+    # (panel/lists-admin.py), подробности в rotator/routing.py.
+
+    def _lists(self, args: str, timeout: int = 60) -> dict:
+        res = self.ssh(f"{routing.SCRIPT} {args}", timeout=timeout)
+        if not res.ok:
+            raise RuntimeError(res.text(300))
+        try:
+            return json.loads(res.out)
+        except ValueError:
+            raise RuntimeError(f"помощник ответил не JSON: {res.text(200)}") from None
+
+    def routing_state(self) -> dict:
+        return self.cached("routing:state", 60, lambda: self._lists("state"))
+
+    def routing_rows(self) -> list[dict]:
+        return self.cached("routing:rows", 300, lambda: routing.build(self._lists("entries", timeout=90)))
+
+    def routing_sync(self, source: str = "") -> Job:
+        if source and not routing.SOURCE_ID_RE.match(source):
+            raise ValueError("неверный источник")
+        title = f"Синхронизировать список «{source}»" if source else "Синхронизировать все списки"
+
+        def body(job: Job) -> dict:
+            job.say("качаю источники в генераторе подписок…")
+            run = self._lists(f"sync {source}".strip(), timeout=150)
+            for line in routing.sync_lines(run):
+                job.say(line)
+            self.forget("routing:state", "routing:rows")
+            bad = [r for r in run.get("results") or [] if r.get("state") != "live"]
+            job.say("Ошибки выше: у этих источников оставлена последняя хорошая версия." if bad else
+                    "Готово. Телефоны получат новые списки при следующем обновлении подписки (до часа).")
+            return {"failed": bool(bad) and len(bad) == len(run.get("results") or [])}
+        return self.run_job(title, body)
