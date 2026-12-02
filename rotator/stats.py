@@ -69,6 +69,11 @@ class Stats:
                     for table in ("counters", "hourly"):
                         db.execute(f"update {table} set rx = tx, tx = rx where proto = 'hy2'")
                 db.execute("insert into meta values ('hy2_client_side', '1')")
+            # Скорость: сколько байт прошло за снимок и за сколько секунд. Два
+            # числа на снимок — это вся цена графика скорости с шагом 5 минут.
+            if "bytes" not in {row[1] for row in db.execute("pragma table_info(load)")}:
+                db.execute("alter table load add column bytes integer")
+                db.execute("alter table load add column span integer")
 
     def db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
@@ -109,10 +114,15 @@ class Stats:
             system = snap.get("system") or {}
             online = (snap.get("guard") or {}).get("online") or {}
             awg_online = sum(1 for p in snap.get("awg") or [] if ts - int(p.get("handshake", 0)) < 180)
-            db.execute("insert or replace into load values (?,?,?,?,?,?,?,?)",
+            before = db.execute("select max(ts) from load where ts < ?", (ts,)).fetchone()[0]
+            # Разрыв больше получаса — бот или сервер молчали: скорость за такой
+            # промежуток по одному снимку не посчитать, пропускаем.
+            span = ts - before if before and 0 < ts - before <= 1800 else None
+            db.execute("insert or replace into load (ts, server_ip, keys_online, awg_online, mem_avail, swap_used, "
+                       "disk_pct, load1, bytes, span) values (?,?,?,?,?,?,?,?,?,?)",
                        (ts, server_ip, len(online), awg_online, system.get("mem_avail"),
                         system.get("swap_used"), system.get("disk_pct"),
-                        (system.get("load") or [0])[0]))
+                        (system.get("load") or [0])[0], added if span else None, span))
             # Нагрузку храним 90 дней — дальше она никому не интересна.
             db.execute("delete from load where ts < ?", (ts - 90 * 86400,))
         self.latest = {**snap, "server_ip": server_ip, "collected": ts}
@@ -217,6 +227,65 @@ class Stats:
         with self.db() as db:
             return db.execute("select ts, keys_online, awg_online, mem_avail from load where ts >= ? "
                               "order by ts", (int(time.time()) - hours * 3600,)).fetchall()
+
+
+    # --- скорость, подключения, адреса -----------------------------------------
+
+    def speed_series(self, hours: int = 24) -> list[tuple[int, float]]:
+        """[(время, Мбит/с)] — средняя скорость всего трафика через сервер.
+
+        За сутки-двое берём пятиминутные снимки, если их набралось хотя бы
+        половина; иначе и для длинных периодов — почасовые корзины."""
+        now = int(time.time())
+        if hours <= 48:
+            with self.db() as db:
+                rows = db.execute("select ts, bytes, span from load where ts >= ? and bytes is not null "
+                                  "and span > 0 order by ts", (now - hours * 3600,)).fetchall()
+            if len(rows) >= hours * 6:
+                return [(ts, b * 8 / span / 1e6) for ts, b, span in rows]
+        out = []
+        for hour, total in self.hourly_series(hours):
+            seconds = min(3600, max(300, now - hour))        # текущий час ещё не закончился
+            out.append((hour, total * 8 / seconds / 1e6))
+        return out
+
+    def online_series(self, hours: int = 24) -> list[tuple[int, int]]:
+        """[(время, сколько подключено)] — ключи и AmneziaWG вместе."""
+        return [(ts, (keys or 0) + (awg or 0)) for ts, keys, awg, _mem in self.load_series(hours)]
+
+    def address_stats(self) -> dict[str, dict[str, Any]]:
+        """По каждому адресу сервера: трафик, пиковый час, сколько людей им
+        пользовалось, пик и среднее число подключений (подключения — за 90 дней)."""
+        out = self.by_server()
+        with self.db() as db:
+            for ip, peak in db.execute("select server_ip, max(s) from (select server_ip, hour, sum(rx + tx) s "
+                                       "from hourly group by server_ip, hour) group by server_ip"):
+                out[ip]["peak_hour"] = int(peak or 0)
+            for ip, n in db.execute("select server_ip, count(distinct proto || ':' || client) from hourly "
+                                    "group by server_ip"):
+                out[ip]["clients"] = int(n or 0)
+            for ip, top, avg in db.execute("select server_ip, max(keys_online + awg_online), "
+                                           "avg(keys_online + awg_online) from load group by server_ip"):
+                if ip in out:
+                    out[ip]["peak_online"], out[ip]["avg_online"] = int(top or 0), round(avg or 0, 1)
+        return out
+
+    def address_summary(self, ip: str, now: int | None = None) -> dict[str, Any]:
+        """Короткий портрет адреса на момент блокировки — кладётся в журнал смен
+        адреса целиком, чтобы запись не зависела от того, сколько хранится статистика."""
+        now = int(now or time.time())
+        row = self.address_stats().get(ip)
+        if not row:
+            return {}
+        with self.db() as db:
+            top = db.execute("select client, proto, sum(rx + tx) s from hourly where server_ip = ? "
+                             "group by client, proto order by s desc limit 5", (ip,)).fetchall()
+            day = db.execute("select sum(rx + tx) from hourly where server_ip = ? and hour >= ?",
+                             (ip, now - 86400)).fetchone()[0]
+        return {"traffic": row["total"], "by_proto": {p: row[p] for p in PROTOS if row.get(p)},
+                "clients": row.get("clients", 0), "top": [[c, p, int(v)] for c, p, v in top],
+                "last_day": int(day or 0), "peak_hour": row.get("peak_hour", 0),
+                "peak_online": row.get("peak_online"), "avg_online": row.get("avg_online")}
 
 
 def collect_loop(bot, stats: Stats, stop_event: threading.Event, every: int = 300) -> None:

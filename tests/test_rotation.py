@@ -60,7 +60,7 @@ class Harness:
         os.environ["ROTATOR_CONFIG"] = str(TMP / "config.toml")
         os.environ["ROTATOR_SECRETS"] = str(TMP / "secrets.env")
         os.environ["ROTATOR_STATE"] = str(TMP / "state.json")
-        for name in ("config.toml", "secrets.env", "state.json"):
+        for name in ("config.toml", "secrets.env", "state.json", "rotations.jsonl"):
             Path(TMP / name).unlink(missing_ok=True)
         Path(TMP / "config.toml").write_text(config_text)
 

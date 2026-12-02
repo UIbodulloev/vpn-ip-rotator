@@ -29,6 +29,8 @@ logger = log.get("admin")
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+# Кто в списке людей: «key:имя» или «awg:сервер:имя» (у AmneziaWG в имени бывают пробелы и скобки).
+PERSON_ID_RE = re.compile(r"^(key|awg):[^\x00-\x1f<>\"']{1,80}$")
 
 # Настоящие VPN-приложения — как в panel/sub-mirror.py (APP_FAMILIES). Всё
 # остальное в привязке — «слабое» устройство: браузер, превью, неизвестный клиент.
@@ -400,6 +402,23 @@ class Ops:
             self.bot.status_text())}[what]
         threading.Thread(target=fn, daemon=True).start()
         return True, "Отчёт придёт вам в Telegram через несколько секунд."
+
+    # --- свой порядок людей ---------------------------------------------------
+
+    def people_order(self, ids: list[str]) -> tuple[bool, str]:
+        ids = [i for i in dict.fromkeys(ids) if PERSON_ID_RE.match(i)][:500]
+        if not ids:
+            return False, "Порядок не сохранён: список пуст."
+        self.bot.engine.state["people_order"] = ids
+        self.bot.engine.state["people_sort"] = "custom"
+        self.audit("изменён порядок людей в списке")
+        return True, "Порядок сохранён. Новые люди будут появляться в конце списка."
+
+    def people_sort(self, mode: str) -> tuple[bool, str]:
+        if mode not in ("own", "act"):
+            return False, "Неизвестная сортировка."
+        self.bot.engine.state["people_sort"] = "custom" if mode == "own" else ""
+        return True, "По умолчанию — свой порядок." if mode == "own" else "По умолчанию — по активности."
 
     # --- списки маршрутизации -------------------------------------------------
     # Живут в генераторе подписок; сюда — через помощника на VPN-сервере

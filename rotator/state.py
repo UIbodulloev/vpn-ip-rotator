@@ -38,6 +38,8 @@ EMPTY: dict[str, Any] = {
     "tuning": {},             # настройки, выставленные кнопками: важнее config.toml
     "guard_seen_ts": 0,       # до какого момента события сторожа устройств уже показаны
     "watch_seen_ts": 0,       # то же для сторожа здоровья VPN-сервера (panel/watchdog.py)
+    "people_order": [],       # свой порядок людей в админке: ["key:имя", "awg:сервер:имя", …]
+    "people_sort": "",        # "custom" — показывать в своём порядке; пусто — по активности
 }
 
 
@@ -45,6 +47,13 @@ class State:
     def __init__(self, path: Path | None = None):
         self.path = path or state_path()
         self._lock = threading.RLock()
+        # Журнал смен адреса — бессрочный, по строке JSON на смену. В state.json
+        # остаются только последние 50 (ими пользуется выбор режима ротации).
+        self.rotations_path = self.path.with_name("rotations.jsonl")
+        # Что показали пробы перед автоматической сменой — кладёт детектор.
+        self.block_note: dict[str, Any] = {}
+        # Портрет уходящего адреса из статистики: (ip) -> dict. Ставит __main__.
+        self.address_summary: Any = None
         self.data = dict(EMPTY)
         if self.path.exists():
             try:
@@ -93,6 +102,7 @@ class State:
 
     def record_rotation(self, mode: str, old_ip: str, new_ip: str, zone: str, reason: str) -> None:
         today = date.today().isoformat()
+        self._journal(mode, old_ip, new_ip, zone, reason)
         with self._lock:
             counter = self.data.get("rotations_today") or {}
             count = counter.get("count", 0) if counter.get("date") == today else 0
@@ -109,6 +119,47 @@ class State:
                 }] + self.data.get("history", [])
             )[:50]
         self.save()
+
+    def _journal(self, mode: str, old_ip: str, new_ip: str, zone: str, reason: str) -> None:
+        """Строка в бессрочный журнал. У автоматической смены — с подробностями:
+        что показали пробы и чем жил адрес. Сбой журнала ротацию не останавливает."""
+        try:
+            self.rotations()                                  # первый раз — перенести старую историю
+            entry: dict[str, Any] = {"ts": int(time.time()), "mode": mode, "from": old_ip, "to": new_ip,
+                                     "zone": zone, "reason": reason}
+            # Показания проб забираем при любой смене: к следующей они уже не относятся.
+            with self._lock:
+                note, self.block_note = self.block_note, {}
+            if reason.startswith("auto"):
+                if note:
+                    entry["probe"] = note
+                if self.address_summary and old_ip:
+                    try:
+                        entry["was"] = self.address_summary(old_ip) or {}
+                    except Exception:                         # noqa: BLE001 — статистика не должна мешать ротации
+                        pass
+            with self._lock, self.rotations_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def rotations(self) -> list[dict[str, Any]]:
+        """Все смены адреса, от новых к старым. Журнала ещё нет — заводим его из
+        того, что помнит state.json (без подробностей: тогда их никто не записывал)."""
+        with self._lock:
+            if not self.rotations_path.exists():
+                old = list(reversed(self.data.get("history") or []))
+                self.rotations_path.parent.mkdir(parents=True, exist_ok=True)
+                self.rotations_path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in old),
+                                               encoding="utf-8")
+            rows = []
+            for line in self.rotations_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue                                  # оборванная строка после сбоя питания
+        rows.reverse()                                        # при равном времени — поздняя запись первой
+        return sorted(rows, key=lambda r: -r.get("ts", 0))
 
     def rotations_today(self) -> int:
         counter = self["rotations_today"] or {}

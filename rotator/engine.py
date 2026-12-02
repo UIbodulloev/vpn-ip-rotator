@@ -276,6 +276,8 @@ class Engine:
             return
 
         streak = self.state["fail_streak"] + 1
+        if streak == 1:
+            self._fail_since = result.ts                      # когда адрес перестал отвечать
         self.state.update(fail_streak=streak)
         logger.warning("вердикт %s, серия %s/%s", result.verdict, streak, threshold)
         if streak < threshold:
@@ -311,6 +313,11 @@ class Engine:
             f"🚨 {probes.VERDICT_TEXT[result.verdict]}\n{result.short()}\n"
             f"Запускаю ротацию: {mode}" + (f" → {zone}" if zone else "")
         )
+        # Что показали пробы — в журнал смен адреса, чтобы потом было по чему
+        # разбирать, за что и как быстро блокируют.
+        since = getattr(self, "_fail_since", 0) or result.ts
+        self.state.block_note = {**result.as_dict(), "text": result.short(), "streak": streak,
+                                 "first_fail": since, "noticed_after": max(0, result.ts - since)}
         try:
             self.rotate(mode, zone, reason=f"auto:{result.verdict}")
         except Exception as exc:                              # noqa: BLE001

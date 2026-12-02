@@ -17,7 +17,8 @@
   * о каждом входе, блокировке и действии бот пишет владельцу в Telegram;
   * сессия — случайный токен в cookie (Secure, HttpOnly, SameSite=Strict), 12 часов;
   * каждое действие — POST с токеном CSRF сессии; опасные переспрашивают;
-  * страницы без скриптов вовсе: CSP запрещает их целиком.
+  * страницы без скриптов: CSP запрещает их целиком. Одно исключение — страница входа:
+    там разрешён по хешу единственный скрипт, отправляющий форму после шестой цифры кода.
 """
 from __future__ import annotations
 
@@ -142,13 +143,27 @@ class Auth:
 
 # --- Вход ---------------------------------------------------------------------
 
+# Единственный скрипт во всей админке: отправить форму входа, когда набраны
+# шесть цифр. Он есть только на странице входа и разрешён по хешу — CSP
+# пропускает ровно этот текст и никакой другой; на остальных страницах
+# скриптов по-прежнему нет вовсе. Без скрипта вход работает как раньше — кнопкой.
+LOGIN_JS = ("var i=document.querySelector('input[name=code]');"
+            "i.addEventListener('input',function(){"
+            "if(i.value.replace(/\\D/g,'').length===6){i.readOnly=true;i.form.submit()}});")
+LOGIN_CSP = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+             "script-src 'sha256-" + base64.b64encode(hashlib.sha256(LOGIN_JS.encode()).digest()).decode() + "'; "
+             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+
+
 def login_page(error: str = "") -> bytes:
     return document("Вход", f"""<div class="login"><div class="card">
 <span class="mark">{icon("shield")}</span><h1>mos8 VPN</h1>
-<p class="muted small" style="margin:0">Введите код из Google Authenticator</p>
+<p class="muted small" style="margin:0">Введите код из Google Authenticator — вход произойдёт сам</p>
 <form method="post" action="/login" autocomplete="off">
-<input name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autofocus required aria-label="Код">
-<div class="err">{esc(error)}</div><button class="btn primary">Войти</button></form></div></div>""")
+<input name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autofocus required aria-label="Код"
+ autocomplete="one-time-code">
+<div class="err">{esc(error)}</div><button class="btn primary">Войти</button></form></div></div>
+<script>{LOGIN_JS}</script>""")
 
 
 # --- Подтверждения ------------------------------------------------------------
@@ -252,7 +267,7 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
             path = url.path
             query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             if path == "/login":
-                return self.reply(login_page())
+                return self.reply(login_page(), extra=LOGIN_CSP)
             session = auth.session(self.token())
             if not session:
                 return self.redirect("/login")
@@ -301,7 +316,8 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
 
         # --- POST ---
         def form(self) -> dict[str, str]:
-            size = min(int(self.headers.get("Content-Length") or 0), 8192)
+            # 64 КБ: форма «свой порядок людей» несёт по паре полей на человека.
+            size = min(int(self.headers.get("Content-Length") or 0), 65536)
             return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(size).decode(errors="replace")).items()}
 
         def do_POST(self) -> None:                                  # noqa: N802
@@ -310,7 +326,7 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
                 ip = self.client_ip()
                 ok, why = auth.check_code(form.get("code", ""), ip)
                 if not ok:
-                    return self.reply(login_page(why), 401)
+                    return self.reply(login_page(why), 401, extra=LOGIN_CSP)
                 token = auth.open_session()
                 auth.notify(f"🔐 Вход в админку с {ip}")
                 return self.redirect("/", f"adm={token}; Max-Age={SESSION_TTL}; Path=/; Secure; HttpOnly; SameSite=Strict")
@@ -398,6 +414,15 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
                     return job(ops.rotate_job(mode, form.get("zone", "") if mode == modes.MOVE else ""))
             if action == "probe":
                 return job(ops.probe_job())
+            if action == "people.order":
+                pairs = []
+                for key, pid in form.items():
+                    if key.startswith("id_") and key[3:].isdigit():
+                        pos = form.get("pos_" + key[3:], "")
+                        pairs.append((int(pos) if pos.isdigit() else 10 ** 6, int(key[3:]), pid))
+                return done(ops.people_order([pid for _, _, pid in sorted(pairs)]), "/people?s=own")
+            if action == "people.sort":
+                return done(ops.people_sort(form.get("mode", "")), "/people")
             if action == "lists.sync":
                 source = form.get("source", "")
                 if source and not routing.SOURCE_ID_RE.match(source):

@@ -63,6 +63,7 @@ def cmd_run(cfg: Config, secrets: Secrets) -> int:
     # при ротации клонируется и всё недавнее на его диске теряет.
     from . import admin, stats as stats_mod
     stats = stats_mod.Stats(state.path.parent / "stats.db")
+    state.address_summary = stats.address_summary       # портрет адреса — в журнал смен при блокировке
     threads = [threading.Thread(target=bot.run, args=(stop,), name="bot", daemon=True),
                # События сторожа устройств: кто поделился ключом и кого отрезали.
                threading.Thread(target=bot.guard_loop, args=(stop,), name="guard", daemon=True),

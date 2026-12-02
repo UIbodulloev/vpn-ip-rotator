@@ -113,7 +113,7 @@ CSS = """
  --bg:#f6f7f9;--surface:#fff;--surface-2:#f1f3f6;--ink:#0f1720;--ink-2:#4b5563;--ink-3:#8a94a3;
  --line:#e6e9ee;--accent:#4f5bd5;--accent-ink:#fff;--accent-soft:#eef0fd;
  --ok:#15803d;--ok-soft:#e8f6ee;--warn:#b45309;--warn-soft:#fdf3e4;--bad:#c53030;--bad-soft:#fdecec;
- --p-vless:#3b82f6;--p-hy2:#10b981;--p-awg:#f59e0b;
+ --p-vless:#257de0;--p-hy2:#00b894;--p-awg:#f47230;--viz-grid:#eceef2;--viz-axis:#c9ced6;
  --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.06);
  --r:14px;--side:232px;
 }
@@ -121,6 +121,7 @@ CSS = """
  --bg:#0d0f13;--surface:#15181e;--surface-2:#1c2028;--ink:#e8ebf0;--ink-2:#b4bcc8;--ink-3:#7d8796;
  --line:#262b34;--accent:#8b93f5;--accent-ink:#0d0f13;--accent-soft:#1f2340;
  --ok:#4ade80;--ok-soft:#13281c;--warn:#fbbf24;--warn-soft:#2b2312;--bad:#f87171;--bad-soft:#2d1717;
+ --p-vless:#338ced;--p-hy2:#00a888;--p-awg:#e76624;--viz-grid:#232831;--viz-axis:#3a414d;
  --shadow:none;}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -195,9 +196,9 @@ form.inline{display:inline}
 .dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
 .badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:550;padding:2px 8px;border-radius:99px;
  background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
-.badge.vless{color:var(--p-vless);background:color-mix(in srgb,var(--p-vless) 12%,transparent)}
-.badge.hy2{color:var(--p-hy2);background:color-mix(in srgb,var(--p-hy2) 12%,transparent)}
-.badge.awg{color:var(--p-awg);background:color-mix(in srgb,var(--p-awg) 14%,transparent)}
+.badge.vless::before,.badge.hy2::before,.badge.awg::before{content:"";width:7px;height:7px;border-radius:50%;flex:none}
+.badge.vless::before{background:var(--p-vless)}.badge.hy2::before{background:var(--p-hy2)}
+.badge.awg::before{background:var(--p-awg)}
 .badge.ok{color:var(--ok);background:var(--ok-soft)}.badge.bad{color:var(--bad);background:var(--bad-soft)}
 .badge.warn{color:var(--warn);background:var(--warn-soft)}
 .muted{color:var(--ink-3)}.small{font-size:13px}
@@ -243,18 +244,98 @@ a.row:hover{background:var(--surface-2)}
  padding:0 12px;min-width:220px}
 .search input{border:0;background:transparent;font:inherit;color:var(--ink);padding:8px 0;outline:none;width:100%}
 
-/* Графики */
-.chart{width:100%;height:auto;display:block}
-.chart .grid-l{stroke:var(--line)}.chart text{fill:var(--ink-3);font-size:11px}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-bottom:10px}
-.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:9px;height:9px;border-radius:3px}
-.donut-wrap{display:flex;gap:18px;align-items:center}
-.donut-wrap ul{list-style:none;margin:0;padding:0;font-size:14px;display:grid;gap:8px;flex:1;min-width:0}
-.donut-wrap li{display:flex;align-items:center;gap:8px}.donut-wrap li b{margin-left:auto;font-variant-numeric:tabular-nums;
- white-space:nowrap}.donut-wrap li .muted{width:34px;text-align:right}
+/* Графики — одна система: сетка, столбики, линия, подсказка, таблица */
+.legend{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-bottom:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:3px;flex:none}
+.viz{padding-top:6px}
+.viz-plot{position:relative;height:var(--h,180px);margin-left:58px}
+.gl{position:absolute;left:0;right:0;height:1px;background:var(--viz-grid)}
+.gl.base{background:var(--viz-axis)}
+.gl span{position:absolute;right:calc(100% + 8px);top:-9px;font-size:12px;line-height:18px;color:var(--ink-3);
+ white-space:nowrap;font-variant-numeric:tabular-nums}
+.viz-cols{position:absolute;inset:0;display:flex;align-items:flex-end}
+.vc,.vp{flex:1;min-width:0;height:100%;position:relative;outline:0}
+.vc{display:flex;align-items:flex-end;justify-content:center}
+.vc:hover,.vc:focus{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.vb{width:min(24px,74%);min-width:2px;display:flex;flex-direction:column-reverse;gap:2px}
+.vb i{display:block;min-height:1px}
+.vb i:last-child{border-radius:4px 4px 0 0}
+.vc:hover .vb,.vc:focus .vb{filter:brightness(1.08)}
+.viz-line{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.viz-line .ln{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;
+ stroke-linecap:round}
+.viz-line .wash{fill:var(--accent);opacity:.1}
+.vp:hover::before,.vp:focus::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--viz-axis)}
+.vp .pt{display:none;position:absolute;left:50%;bottom:var(--v);width:8px;height:8px;margin:0 0 -4px -4px;
+ border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+.vp:hover .pt,.vp:focus .pt,.vp.end .pt{display:block}
+.tip{display:none;position:absolute;z-index:8;left:50%;transform:translateX(-50%);bottom:calc(var(--v,100%) + 10px);
+ background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(16,24,40,.14);
+ padding:8px 10px;font-size:13px;line-height:1.5;white-space:nowrap;pointer-events:none;text-align:left;color:var(--ink)}
+.tip.tl{left:0;transform:none}.tip.tr{left:auto;right:0;transform:none}
+.vc:hover .tip,.vc:focus .tip,.vp:hover .tip,.vp:focus .tip,.seg:hover .tip,.seg:focus .tip{display:block}
+.tip em{display:block;font-style:normal;color:var(--ink-3);font-size:12px;margin-bottom:2px}
+.tip span{display:flex;align-items:center;gap:6px;color:var(--ink-2)}
+.tip span i{width:10px;height:3px;border-radius:2px;flex:none}
+.tip span b{margin-left:auto;padding-left:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.tip .sum{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.viz-x{display:flex;margin-left:58px;height:26px}
+.viz-x span{flex:1;min-width:0;position:relative}
+.viz-x b{position:absolute;left:50%;transform:translateX(-50%);top:7px;font-size:12px;font-weight:400;color:var(--ink-3);
+ white-space:nowrap;font-variant-numeric:tabular-nums}
+.viz-x span:last-child b{left:auto;right:0;transform:none}
+.viz-table{margin-top:8px;font-size:13px}
+.viz-table summary{cursor:pointer;color:var(--ink-3);width:max-content;padding:2px 0}
+.viz-table summary:hover{color:var(--ink)}
+.viz-table .scroll{max-height:260px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px}
+.viz-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.viz-table th,.viz-table td{padding:6px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.viz-table th:first-child,.viz-table td:first-child{text-align:left}
+.viz-table th{position:sticky;top:0;background:var(--surface);color:var(--ink-3);font-weight:550}
+.viz-table tr:last-child td{border-bottom:0}
+.stat-row{display:flex;gap:8px 28px;flex-wrap:wrap;margin-bottom:10px}
+.stat-row span{display:block;color:var(--ink-3);font-size:12px}
+.stat-row b{font-size:17px;font-weight:650;letter-spacing:-.01em}
+.share{display:flex;gap:2px;height:8px;margin:6px 0 14px}
+.share i{border-radius:99px;min-width:3px}
+.share-list{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:14px}
+.share-list li{display:grid;grid-template-columns:10px minmax(0,1fr) auto 38px;gap:10px;align-items:center}
+.share-list .sw{width:10px;height:10px;border-radius:3px}
+.share-list em{font-style:normal;color:var(--ink-3);text-align:right}
 .bars-list{display:grid;gap:12px}
 .bars-list .bl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:14px}
+.bars-list .bl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bars-list .bl small{color:var(--ink-3);font-size:12px;margin-left:8px}
 .bars-list .bl .meter{grid-column:1/-1;margin:0}
+.bars-list .bl:hover .meter i{filter:brightness(1.1)}
+.tl-strip{display:flex;gap:2px;height:28px;margin-top:6px;min-width:0}
+.seg{position:relative;min-width:2px;border-radius:4px;outline:0;display:flex;align-items:center;
+ font-size:12px;font-weight:600;color:#fff;--v:100%}
+.seg>span{white-space:nowrap;padding:0 8px}
+.seg.blocked,.sw.blocked{background:var(--bad)}.seg.now,.sw.now{background:var(--ok)}
+.seg.manual,.sw.manual{background:color-mix(in srgb,var(--ink-3) 55%,var(--surface))}
+.seg.manual{color:var(--ink)}
+.seg:hover,.seg:focus{filter:brightness(1.1)}
+.legend.status .sw{width:10px;height:10px;border-radius:3px}
+.legend.status{margin:10px 0 0}
+.on-axis{margin-left:58px}
+.h2{font-size:16px;font-weight:600;margin:0}.toolbar .h2{margin-right:auto}
+.h3{font-size:14px;font-weight:600;margin:22px 0 10px}
+.group{display:flex;gap:2px 12px;align-items:baseline;flex-wrap:wrap;margin:20px 0 8px}
+.toolbar+.group{margin-top:0}
+.row.r6{grid-template-columns:minmax(0,2.2fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.2fr);
+ align-items:start}
+.meter.blocked i{background:var(--bad)}.meter.now i{background:var(--ok)}
+.meter.manual i{background:color-mix(in srgb,var(--ink-3) 55%,var(--surface))}
+.more{grid-column:1/-1;font-size:13px}.more summary{cursor:pointer;color:var(--ink-3);width:max-content}
+.more summary:hover{color:var(--ink)}.more .kv{margin-top:10px;font-size:13px}
+.i.xs{width:12px;height:12px}
+.row.ord{cursor:text}
+.pos{font:inherit;width:72px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--surface);
+ color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
+.toolbar .seg+.seg{margin-right:auto}
+.m-only-b{display:none}
+.row.r6 .who span{display:block}.row.r6 .who .m-only{display:none}
 
 /* Лента событий и таймлайн */
 .feed{display:grid}
@@ -333,12 +414,15 @@ a.row:hover{background:var(--surface-2)}
  .who .d-only{display:none}.who .m-only{display:inline}
  .row.headrow{display:none}
  .card{padding:16px}
- .chart text{font-size:21px}
+ .viz-plot,.viz-x{margin-left:54px}.viz-x b.alt{display:none}
+ .on-axis{margin-left:54px}.row.r6{grid-template-columns:minmax(0,1fr) 92px}
+ .m-only-b{display:block;grid-column:1/-1}
+ .seg>span{display:none}.row.r6 .who .m-only{display:block}
+ .gl span{font-size:11px}.stat-row{gap:8px 20px}
  .toolbar{flex-direction:column;align-items:stretch}.toolbar .search{min-width:0}
  .filters{flex-direction:column;align-items:stretch}.filters .search{min-width:0}
  .row.r4,.row.r2{grid-template-columns:minmax(0,1fr) auto}
  .tabs a span{font-size:10px}
- .donut-wrap{flex-direction:column;align-items:stretch}.donut-wrap svg{margin:0 auto}
  .head .actions{width:100%}
  .head .actions .btn{flex:1;justify-content:center}
 }
@@ -403,7 +487,8 @@ def avatar(name: str, proto: str = "") -> str:
     words = re.findall(r"[^\W_]+", str(name))           # только буквы и цифры, без скобок
     letters = "".join(w[0] for w in words[:2]).upper() or "?"
     color = {"vless": "var(--p-vless)", "hy2": "var(--p-hy2)", "awg": "var(--p-awg)"}.get(proto, "")
-    style = (f' style="background:color-mix(in srgb,{color} 14%,transparent);color:{color}"' if color else "")
+    # Цвет протокола — только фоном: буквы остаются обычными чернилами и читаются в обеих темах.
+    style = f' style="background:color-mix(in srgb,{color} 18%,transparent)"' if color else ""
     return f'<span class="ava"{style}>{esc(letters[:2])}</span>'
 
 
@@ -428,6 +513,14 @@ def kv(rows: Iterable[tuple[str, str]]) -> str:
 
 
 # --- Графики ------------------------------------------------------------------
+#
+# Одна система на всю админку. Геометрию рисуют HTML и CSS, а не растянутая
+# картинка: подписи везде 12 px, высота задана в пикселях и на телефоне не
+# сплющивается. Значение видно по наведению и по нажатию (подсказка на чистом
+# CSS — скриптов на страницах по-прежнему нет), а под графиком есть таблица с
+# теми же числами. Цвет несёт только то, что различает ряды: протоколы — своей
+# проверенной тройкой (--p-*), всё остальное — одним акцентом; текст всегда
+# обычными чернилами, цвет стоит рядом меткой.
 
 PROTO_COLOR = {"vless": "var(--p-vless)", "hy2": "var(--p-hy2)", "awg": "var(--p-awg)"}
 PROTO_NAME = {"vless": "VLESS", "hy2": "Hysteria2", "awg": "AmneziaWG"}
@@ -450,119 +543,207 @@ def axis(n: float) -> str:
     return f"{n:.0f} ТБ"
 
 
-def _x_labels(n: int) -> set[int]:
-    """Какие столбики подписывать: примерно семь подписей, последняя всегда,
+def mbps(v: float) -> str:
+    """Скорость: «31 Мбит/с», «3,1 Мбит/с», «850 Кбит/с»; круглые — без дробной части."""
+    v = float(v or 0)
+    if v == 0:
+        return "0"
+    if v >= 10 or (v >= 1 and abs(v - round(v)) < 0.05):
+        return f"{v:.0f} Мбит/с"
+    if v >= 1:
+        return f"{v:.1f}".replace(".", ",") + " Мбит/с"
+    return f"{v * 1000:.0f} Кбит/с"
+
+
+def plain(v: float) -> str:
+    return str(int(round(v)))
+
+
+def _x_labels(n: int, want: int = 7) -> set[int]:
+    """Какие отсчёты подписывать: примерно want подписей, последняя всегда,
     и ни одна не наезжает на последнюю."""
-    step = max(1, round(n / 7))
-    marks = {i for i in range(0, n, step) if n - 1 - i >= step * 0.6}
+    step = max(1, round(n / want))
+    marks = {i for i in range(0, n, step) if n - 1 - i >= step * 0.8}
     return marks | {n - 1}
 
 
-def _nice_top(v: float) -> float:
+def _nice_top(v: float, base: int = 1024) -> float:
+    """Круглый верх шкалы. base=1024 — для байт (чтобы деления были «25 ГБ»,
+    а не «23,3 ГБ»), base=1000 — для обычных чисел и скорости."""
     if v <= 0:
         return 1
-    mag = 1024 ** max(0, min(4, int(__import__("math").log(v, 1024))))
-    for step in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000):
+    import math
+    if base == 1024:
+        mag = 1024 ** max(0, min(4, int(math.log(v, 1024))))
+        steps = (1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000)
+    else:
+        mag = 10 ** math.floor(math.log10(v))
+        steps = (1, 2, 4, 5, 8, 10)
+    for step in steps:
         if v <= step * mag:
             return step * mag
     return v
 
 
-def stacked_bars(series: list[tuple[int, dict[str, int]]], height: int = 190) -> str:
-    """Столбики по дням, сложенные по протоколам, с сеткой и подписями оси."""
-    if not series:
-        return '<div class="empty">данных пока нет</div>'
+def _grid(top: float, fmt, lines: int = 4) -> str:
+    """Горизонтальные линии с подписями слева. Нижняя — ось, она чуть темнее."""
+    out = []
+    for k in range(lines + 1):
+        out.append(f'<div class="gl{" base" if k == 0 else ""}" style="bottom:{100 * k / lines:.2f}%">'
+                   f'<span>{esc(fmt(top * k / lines))}</span></div>')
+    return "".join(out)
+
+
+def _tip_side(i: int, n: int) -> str:
+    """Подсказка у края графика не должна вылезать за карточку."""
+    return " tl" if i < n * 0.22 else " tr" if i > n * 0.78 else ""
+
+
+def _x_axis(labels: list[str]) -> str:
+    """Подписи под графиком. Через одну (считая от последней) помечаются как
+    необязательные: на телефоне они прячутся, чтобы соседние не слипались."""
+    shown = [i for i, t in enumerate(labels) if t]
+    spare = set(shown[-2::-2])
+    return '<div class="viz-x">' + "".join(
+        f"<span>{(f'<b class=alt>{esc(t)}</b>' if i in spare else f'<b>{esc(t)}</b>') if t else ''}</span>"
+        for i, t in enumerate(labels)) + "</div>"
+
+
+def table_view(headers: list[str], rows: list[list[str]], title: str = "Таблица") -> str:
+    """Те же числа таблицей — для точного чтения и для тех, кому график неудобен."""
+    if not rows:
+        return ""
+    head_ = "".join(f"<th>{esc(h)}</th>" for h in headers)
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
+    return (f'<details class="viz-table"><summary>{esc(title)}</summary><div class="scroll"><table>'
+            f'<thead><tr>{head_}</tr></thead><tbody>{body}</tbody></table></div></details>')
+
+
+def stacked_bars(series: list[tuple[int, dict[str, int]]], height: int = 180, table: bool = True) -> str:
+    """Столбики по дням, сложенные по протоколам. Один ряд — тоже сюда."""
+    if not series or not any(sum(v.values()) for _, v in series):
+        return '<div class="empty">трафика за этот период не было</div>'
     top = _nice_top(max(sum(v.values()) for _, v in series))
     n = len(series)
-    left, bottom, width = 78, 30, 760
-    plot_w, plot_h = width - left - 6, height - bottom - 8
-    bw = plot_w / n
-    labels = _x_labels(n)
-    out = [f'<svg viewBox="0 0 {width} {height}" class="chart" role="img" aria-label="Трафик по дням">']
-    for k in range(5):
-        y = 8 + plot_h * k / 4
-        out.append(f'<line class="grid-l" x1="{left}" x2="{width}" y1="{y:.1f}" y2="{y:.1f}"/>'
-                   f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">{esc(axis(top * (4 - k) / 4))}</text>')
+    marks = _x_labels(n)
+    used = [p for p in PROTO_ORDER if any(v.get(p) for _, v in series)]
+    cols, rows = [], []
     for i, (d, values) in enumerate(series):
-        x = left + i * bw + bw * 0.18
-        w = bw * 0.64
-        y = 8 + plot_h
-        tip = day(d) + " — " + (", ".join(f"{PROTO_NAME[p]} {size(values[p])}" for p in PROTO_ORDER
-                                          if values.get(p)) or "нет трафика")
-        out.append(f"<g><title>{esc(tip)}</title>")
+        total = sum(values.values())
         stack = [(p, values.get(p, 0)) for p in PROTO_ORDER if values.get(p)]
-        for j, (p, v) in enumerate(stack):
-            h = max(v / top * plot_h, 1.2)
-            y -= h
-            r = 3 if j == len(stack) - 1 else 0
-            out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{r}" fill="{PROTO_COLOR[p]}"/>')
-        out.append(f'<rect x="{left + i * bw:.1f}" y="8" width="{bw:.1f}" height="{plot_h}" fill="transparent"/></g>')
-        if i in labels:
-            out.append(f'<text x="{left + i * bw + bw / 2:.1f}" y="{height - 6}" text-anchor="middle">{day(d)}</text>')
-    out.append("</svg>")
-    return "".join(out)
+        segs = "".join(f'<i style="flex:{v};background:{PROTO_COLOR[p]}"></i>' for p, v in stack)
+        tip = f'<div class="tip{_tip_side(i, n)}"><em>{day(d)}</em>' + "".join(
+            f'<span><i style="background:{PROTO_COLOR[p]}"></i>{PROTO_NAME[p]}<b>{size(v)}</b></span>'
+            for p, v in reversed(stack))
+        if len(stack) != 1:
+            tip += f'<span class="sum">всего<b>{size(total)}</b></span>'
+        pct = total / top * 100
+        cols.append(f'<div class="vc" tabindex="0" style="--v:{pct:.2f}%"><div class="vb" style="height:{pct:.2f}%">'
+                    f'{segs}</div>{tip}</div></div>')
+        rows.append([day(d)] + [size(values.get(p, 0)) for p in used] + ([size(total)] if len(used) > 1 else []))
+    out = (f'<div class="viz"><div class="viz-plot" style="--h:{height}px">{_grid(top, axis)}'
+           f'<div class="viz-cols">{"".join(cols)}</div></div>'
+           + _x_axis([day(d) if i in marks else "" for i, (d, _) in enumerate(series)]) + "</div>")
+    if table:
+        out += table_view(["День"] + [PROTO_NAME[p] for p in used] + (["Всего"] if len(used) > 1 else []),
+                          list(reversed(rows)))
+    return out
 
 
-def area(points: list[tuple[int, float]], fmt=size, height: int = 150, label: str = "") -> str:
-    """Плавная площадь по точкам — нагрузка и подключения за сутки."""
+def line_chart(points: list[tuple[int, float]], fmt=axis, height: int = 160, label: str = "", x_fmt=None,
+               base: int = 1000, slots: int = 96, table: bool = True, tip_fmt=None) -> str:
+    """Линия с лёгкой заливкой — один ряд во времени: скорость, подключения.
+
+    Точек может быть сотни; в график идёт не больше slots отсчётов (среднее
+    по каждому), чтобы линия читалась, а подсказка попадала под палец."""
     if len(points) < 2:
         return '<div class="empty">данных пока мало — график появится через час-другой</div>'
-    top = _nice_top(max(v for _, v in points)) if fmt is size else max(max(v for _, v in points), 1)
-    fmt = axis if fmt is size else fmt
-    left, width, bottom = 78, 760, 30
-    plot_w, plot_h = width - left - 6, height - bottom - 8
-    t0, t1 = points[0][0], points[-1][0]
-    xy = [(left + (t - t0) / max(t1 - t0, 1) * plot_w, 8 + plot_h - v / top * plot_h) for t, v in points]
-    line = " ".join(f"{'M' if i == 0 else 'L'}{x:.1f},{y:.1f}" for i, (x, y) in enumerate(xy))
-    fill = line + f" L{xy[-1][0]:.1f},{8 + plot_h} L{xy[0][0]:.1f},{8 + plot_h} Z"
-    out = [f'<svg viewBox="0 0 {width} {height}" class="chart" role="img" aria-label="{esc(label)}">',
-           '<defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" '
-           'stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>']
-    for k in range(3):
-        y = 8 + plot_h * k / 2
-        out.append(f'<line class="grid-l" x1="{left}" x2="{width}" y1="{y:.1f}" y2="{y:.1f}"/>'
-                   f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">'
-                   f'{esc(fmt(top * (2 - k) / 2))}</text>')
-    out.append(f'<path d="{fill}" fill="url(#ag)"/><path d="{line}" fill="none" stroke="var(--accent)" stroke-width="2"/>')
-    for i, anchor in ((0, "start"), (len(points) // 2, "middle"), (len(points) - 1, "end")):
-        out.append(f'<text x="{xy[i][0]:.1f}" y="{height - 6}" text-anchor="{anchor}">{clock(points[i][0])}</text>')
-    out.append("</svg>")
-    return "".join(out)
+    x_fmt = x_fmt or clock
+    tip_fmt = tip_fmt or x_fmt                       # в подсказке время можно писать подробнее, чем на оси
+    step = max(1, -(-len(points) // slots))
+    pts = []
+    for i in range(0, len(points), step):
+        chunk = points[i:i + step]
+        pts.append((chunk[0][0], sum(v for _, v in chunk) / len(chunk)))
+    n = len(pts)
+    top = _nice_top(max(v for _, v in pts), base)
+    xy = [((i + 0.5) / n * 100, 100 - v / top * 100) for i, (_, v) in enumerate(pts)]
+    path = " ".join(f"{'M' if i == 0 else 'L'}{x:.2f},{y:.2f}" for i, (x, y) in enumerate(xy))
+    wash = f"{path} L{xy[-1][0]:.2f},100 L{xy[0][0]:.2f},100 Z"
+    cols = []
+    for i, (t, v) in enumerate(pts):
+        cols.append(f'<div class="vp{" end" if i == n - 1 else ""}" tabindex="0" style="--v:{v / top * 100:.2f}%">'
+                    f'<i class="pt"></i><div class="tip{_tip_side(i, n)}"><em>{esc(tip_fmt(t))}</em>'
+                    f'<span>{esc(label)}<b>{esc(fmt(v))}</b></span></div></div>')
+    marks = _x_labels(n, 5)
+    out = (f'<div class="viz"><div class="viz-plot" style="--h:{height}px">{_grid(top, fmt, 2 if height < 150 else 4)}'
+           f'<svg class="viz-line" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" '
+           f'aria-label="{esc(label)}"><path class="wash" d="{wash}"/><path class="ln" d="{path}"/></svg>'
+           f'<div class="viz-cols">{"".join(cols)}</div></div>'
+           + _x_axis([x_fmt(t) if i in marks else "" for i, (t, _) in enumerate(pts)]) + "</div>")
+    if table:
+        out += table_view(["Время", label or "Значение"], [[esc(tip_fmt(t)), esc(fmt(v))] for t, v in reversed(pts)])
+    return out
 
 
-def donut(parts: dict[str, int], center: str, caption: str) -> str:
+def stat_row(items: list[tuple[str, str]]) -> str:
+    """Несколько чисел в строку над графиком: максимум, среднее, сейчас."""
+    return '<div class="stat-row">' + "".join(
+        f"<div><span>{esc(k)}</span><b>{v}</b></div>" for k, v in items) + "</div>"
+
+
+def share(parts: dict[str, int]) -> str:
+    """Доли протоколов: тонкая полоска и список с числами под ней. Круговая
+    диаграмма для трёх близких по смыслу чисел читается хуже, чем сами числа."""
     total = sum(parts.values())
-    r, c = 52, 2 * 3.14159265 * 52
-    arcs, offset = [], 0.0
-    for p in PROTO_ORDER:
-        v = parts.get(p, 0)
-        if not v or not total:
-            continue
-        frac = v / total
-        arcs.append(f'<circle r="{r}" cx="64" cy="64" fill="none" stroke="{PROTO_COLOR[p]}" stroke-width="14" '
-                    f'stroke-dasharray="{frac * c:.2f} {c:.2f}" stroke-dashoffset="{-offset * c:.2f}" '
-                    f'transform="rotate(-90 64 64)"/>')
-        offset += frac
-    ring = (f'<svg viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="{esc(caption)}">'
-            f'<circle r="{r}" cx="64" cy="64" fill="none" stroke="var(--surface-2)" stroke-width="14"/>'
-            + "".join(arcs) +
-            f'<text x="64" y="62" text-anchor="middle" style="font-size:17px;font-weight:650;fill:var(--ink)">{esc(center)}</text>'
-            f'<text x="64" y="80" text-anchor="middle" style="font-size:11px;fill:var(--ink-3)">{esc(caption)}</text></svg>')
-    items = "".join(
-        f'<li><i class="dot" style="background:{PROTO_COLOR[p]}"></i>{PROTO_NAME[p]}'
-        f'<b>{size(parts.get(p, 0))}</b><span class="muted small">{(parts.get(p, 0) / total * 100 if total else 0):.0f}%</span></li>'
+    if not total:
+        return '<div class="empty">трафика за этот период не было</div>'
+    bar = "".join(f'<i style="flex:{parts[p]};background:{PROTO_COLOR[p]}"></i>'
+                  for p in PROTO_ORDER if parts.get(p))
+    rows = "".join(
+        f'<li><i class="sw" style="background:{PROTO_COLOR[p]}"></i><span>{PROTO_NAME[p]}</span>'
+        f'<b class="num">{size(parts.get(p, 0))}</b><em class="num">{parts.get(p, 0) / total * 100:.0f}%</em></li>'
         for p in PROTO_ORDER)
-    return f'<div class="donut-wrap">{ring}<ul>{items}</ul></div>'
+    return f'<div class="share" role="img" aria-label="Доли протоколов">{bar}</div><ul class="share-list">{rows}</ul>'
 
 
 def bar_list(items: list[tuple[str, str, int, str]], empty: str = "пока пусто") -> str:
-    """[(подпись, ссылка, значение, протокол)] — топ по трафику."""
+    """[(подпись, ссылка, значение, протокол)] — рейтинг по трафику. Полоски
+    одного цвета: длина уже говорит «больше — меньше», а протокол — подписью."""
     if not items:
         return f'<div class="empty">{esc(empty)}</div>'
     top = max(v for _, _, v, _ in items) or 1
     rows = []
     for label, href, v, proto in items:
-        rows.append(f'<a class="bl" href="{href}"><span>{esc(label)}</span><b class="num">{size(v)}</b>'
-                    f'<div class="meter"><i style="width:{max(v / top * 100, 2):.1f}%;'
-                    f'background:{PROTO_COLOR.get(proto, "var(--accent)")}"></i></div></a>')
+        rows.append(f'<a class="bl" href="{href}"><span>{esc(label)}<small>{PROTO_NAME.get(proto, "")}</small></span>'
+                    f'<b class="num">{size(v)}</b>'
+                    f'<div class="meter"><i style="width:{max(v / top * 100, 1):.1f}%"></i></div></a>')
     return '<div class="bars-list">' + "".join(rows) + "</div>"
+
+
+# Чем кончился адрес: (подпись, класс). Цвет — состояние, поэтому всегда с подписью.
+END_TITLES = {"blocked": "заблокирован", "manual": "сменён вручную", "now": "работает сейчас"}
+
+
+def timeline(periods: list[dict], start: float, now: float, end: float) -> str:
+    """Лента адресов во времени: каждый адрес — отрезок, цвет — чем он кончился.
+
+    Шкала — от start до end (как у графика по дням под лентой); нынешний адрес
+    тянется до now, остаток до конца шкалы пуст.
+    periods — от старых к новым: {"ip", "start", "end", "kind", "tip": [(подпись, значение)]}."""
+    total = max(end - start, 1)
+    segs = []
+    shown = [p for p in periods if (p["end"] or now) > start]
+    for i, p in enumerate(shown):
+        a, b = max(p["start"] or start, start), min(p["end"] or now, now)
+        frac = max(b - a, 0) / total
+        # Срок внутри отрезка — только когда он заведомо помещается и на телефоне.
+        text = f"<span>{esc(span(b - a))}</span>" if frac >= 0.16 else ""
+        rows = "".join(f"<span>{esc(k)}<b>{esc(v)}</b></span>" for k, v in p.get("tip") or [])
+        segs.append(f'<div class="seg {p["kind"]}" tabindex="0" style="flex:{max(frac, 0.002):.4f}">{text}'
+                    f'<div class="tip{_tip_side(i, len(shown))}"><em>{esc(p["ip"])} · '
+                    f'{END_TITLES[p["kind"]]}</em>{rows}</div></div>')
+    if end > now:
+        segs.append(f'<div style="flex:{(end - now) / total:.4f}"></div>')
+    keys = "".join(f'<span><i class="sw {k}"></i>{t}</span>' for k, t in END_TITLES.items())
+    return f'<div class="tl-strip">{"".join(segs)}</div><div class="legend status">{keys}</div>'

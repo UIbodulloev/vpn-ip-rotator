@@ -252,7 +252,10 @@ if domain_outs and len(servers) > 1 and not cfg["route"].get("default_domain_res
     problems.append("route.default_domain_resolver не задан, а в адресе сервера домен")
 # Списки должны быть непустыми: пустой «российский» список означает, что весь
 # трафик пойдёт в туннель, и человек этого не заметит, пока не откроет банк.
-direct = [r for r in cfg["route"]["rules"] if r.get("outbound") == "direct" and r.get("domain_suffix")]
+# «Российское напрямую» — то правило, где кроме доменов есть и IP-сети: правил
+# «напрямую» теперь несколько (сервисы «какой у меня адрес» — тоже напрямую).
+direct = [r for r in cfg["route"]["rules"] if r.get("outbound") == "direct" and r.get("domain_suffix")
+          and r.get("ip_cidr")]
 if not direct:
     problems.append("в конфиге нет правила «российское — напрямую»")
 else:

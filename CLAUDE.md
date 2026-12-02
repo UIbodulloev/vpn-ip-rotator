@@ -22,9 +22,16 @@
 | Telegram-бот | сервер medbot (91.218.115.82), `vpn-rotator.service`, код в `/opt/vpn-rotator` | только через `vpnctl bot-*` |
 | Статистика | medbot, `/var/lib/vpn-rotator/stats.db` (SQLite, почасово: адрес × протокол × клиент) | `rotator/stats.py`; снимок с VPN-сервера — `panel/stats-snapshot.py` раз в 5 мин |
 | Веб-админка | https://admin.mos8.online → nginx на medbot → бот на 127.0.0.1:8787 | вход — TOTP, секрет выпускает `/admin` в боте; `rotator/admin.py` (вход, маршруты, подтверждения), `admin_pages.py` (страницы), `admin_ops.py` (действия — те же, что у бота), `admin_ui.py` (дизайн-система, графики SVG) |
+| Журнал смен адреса | medbot, `/var/lib/vpn-rotator/rotations.jsonl` — бессрочный, строка на смену (в `state.json` только последние 50) | пишет `State.record_rotation`; у автоматической смены — показания проб (`probe`) и портрет адреса из статистики (`was`); читает раздел «Адреса» (`rotator/blocks.py`) |
 | Списки маршрутизации | генератор подписок, хранилище Cloudflare KV `vpn-subscriptions-lists` | синхронизация по расписанию воркера (`SYNC_CRON`, каждые 6 ч) и из админки («Маршруты»); админка ходит через `panel/lists-admin.py` на VPN-сервере (ключ `/opt/panel/lists-admin.key`, на medbot его нет) |
 
 Скрипты панели работают из `/opt/panel` — это копии `panel/` из репозитория.
+
+Графики админки — одна система в `rotator/admin_ui.py` (`stacked_bars`, `line_chart`, `share`,
+`bar_list`, `timeline`): геометрия на HTML и CSS, подсказка по наведению и нажатию без скриптов,
+под каждым графиком таблица. Цвета протоколов (`--p-*`) проверены на различимость в обеих темах —
+менять только вместе с проверкой. Скриптов на страницах нет; единственное исключение — автоотправка
+кода на странице входа, разрешённая в CSP по хешу (`LOGIN_JS` в `rotator/admin.py`).
 
 ## Главный инструмент: vpnctl
 
