@@ -275,10 +275,13 @@ a.row:hover{background:var(--surface-2)}
 .vp:hover .pt,.vp:focus .pt,.vp.end .pt{display:block}
 .tip{display:none;position:absolute;z-index:8;left:50%;transform:translateX(-50%);bottom:calc(var(--v,100%) + 10px);
  background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(16,24,40,.14);
- padding:8px 10px;font-size:13px;line-height:1.5;white-space:nowrap;pointer-events:none;text-align:left;color:var(--ink)}
+ padding:8px 10px;font-size:13px;font-weight:400;line-height:1.5;white-space:nowrap;pointer-events:none;
+ text-align:left;color:var(--ink)}
 .tip.tl{left:0;transform:none}.tip.tr{left:auto;right:0;transform:none}
-.vc:hover .tip,.vc:focus .tip,.vp:hover .tip,.vp:focus .tip,.seg:hover .tip,.seg:focus .tip{display:block}
+.vc:hover .tip,.vc:focus .tip,.vp:hover .tip,.vp:focus .tip,.tseg:hover .tip,.tseg:focus .tip{display:block}
 .tip em{display:block;font-style:normal;color:var(--ink-3);font-size:12px;margin-bottom:2px}
+.tip strong{display:block;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.tip .pr{padding-left:10px;font-size:12px}
 .tip span{display:flex;align-items:center;gap:6px;color:var(--ink-2)}
 .tip span i{width:10px;height:3px;border-radius:2px;flex:none}
 .tip span b{margin-left:auto;padding-left:14px;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -312,19 +315,41 @@ a.row:hover{background:var(--surface-2)}
 .bars-list .bl small{color:var(--ink-3);font-size:12px;margin-left:8px}
 .bars-list .bl .meter{grid-column:1/-1;margin:0}
 .bars-list .bl:hover .meter i{filter:brightness(1.1)}
-.tl-strip{display:flex;gap:2px;height:28px;margin-top:6px;min-width:0}
-.seg{position:relative;min-width:2px;border-radius:4px;outline:0;display:flex;align-items:center;
+.tl-strip{display:flex;gap:2px;height:36px;margin-top:6px;min-width:0}
+.tl-x{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-3);margin-top:6px;
+ font-variant-numeric:tabular-nums}
+.tseg{position:relative;min-width:2px;border-radius:4px;outline:0;display:flex;align-items:center;
  font-size:12px;font-weight:600;color:#fff;--v:100%}
-.seg>span{white-space:nowrap;padding:0 8px}
-.seg.blocked,.sw.blocked{background:var(--bad)}.seg.now,.sw.now{background:var(--ok)}
-.seg.manual,.sw.manual{background:color-mix(in srgb,var(--ink-3) 55%,var(--surface))}
-.seg.manual{color:var(--ink)}
-.seg:hover,.seg:focus{filter:brightness(1.1)}
+.tseg>span{white-space:nowrap;padding:0 8px}
+.tseg.blocked,.sw.blocked{background:var(--bad)}.tseg.now,.sw.now{background:var(--ok)}
+.tseg.manual,.sw.manual{background:color-mix(in srgb,var(--ink-3) 55%,var(--surface))}
+.tseg.manual{color:var(--ink)}
+.tseg:hover,.tseg:focus{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--surface) 65%,transparent)}
 .legend.status .sw{width:10px;height:10px;border-radius:3px}
 .legend.status{margin:10px 0 0}
-.on-axis{margin-left:58px}
 .h2{font-size:16px;font-weight:600;margin:0}.toolbar .h2{margin-right:auto}
 .h3{font-size:14px;font-weight:600;margin:22px 0 10px}
+.grp{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow);
+ margin-bottom:10px;overflow:hidden}
+.grp>summary{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;padding:12px 16px;cursor:pointer;
+ list-style:none}
+.grp>summary::-webkit-details-marker{display:none}
+.grp>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--ink-3);border-bottom:2px solid var(--ink-3);
+ transform:rotate(-45deg);margin-right:4px;align-self:center;flex:none;transition:transform .12s}
+.grp[open]>summary::before{transform:rotate(45deg)}
+.grp>summary:hover{background:var(--surface-2)}
+.grp>summary b{font-weight:600}
+.grp>summary .muted{font-size:13px}
+.grp[open]>summary{border-bottom:1px solid var(--line)}
+.grp .list{border:0;border-radius:0;box-shadow:none}
+.grp .row{padding:10px 16px}
+.grp.flat{box-shadow:none;margin-bottom:6px;border-radius:10px}
+.grp.flat>summary{padding:8px 12px}
+.grp.flat .feed{padding:0 12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chips a{font-size:13px;font-weight:550;padding:4px 10px;border-radius:99px;background:var(--surface-2);color:var(--ink-2)}
+.chips a.on{background:var(--accent-soft);color:var(--accent)}
+.chips a span{color:var(--ink-3);font-weight:400;margin-left:4px}
 .group{display:flex;gap:2px 12px;align-items:baseline;flex-wrap:wrap;margin:20px 0 8px}
 .toolbar+.group{margin-top:0}
 .row.r6{grid-template-columns:minmax(0,2.2fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.2fr);
@@ -353,6 +378,8 @@ a.row:hover{background:var(--surface-2)}
 .feed{display:grid}
 .ev{display:grid;grid-template-columns:28px 1fr auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
 .ev:last-child{border-bottom:0}
+.ev.tight{padding:7px 0;align-items:center}
+.card>.flash{margin-bottom:12px}
 .day-head{font-size:12px;font-weight:600;color:var(--ink-3);letter-spacing:.04em;padding:12px 0 2px;
  border-bottom:1px solid var(--line)}
 .day-head:first-child{padding-top:0}
@@ -440,9 +467,9 @@ a.row:hover{background:var(--surface-2)}
  .row.headrow{display:none}
  .card{padding:16px}
  .viz-plot,.viz-x{margin-left:54px}.viz-x b.alt{display:none}
- .on-axis{margin-left:54px}.row.r6{grid-template-columns:minmax(0,1fr) 92px}
+ .row.r6{grid-template-columns:minmax(0,1fr) 92px}
  .m-only-b{display:block;grid-column:1/-1}
- .seg>span{display:none}.row.r6 .who .m-only{display:block}
+ .tseg>span{display:none}.row.r6 .who .m-only{display:block}
  .gl span{font-size:11px}.stat-row{gap:8px 20px}
  .toolbar{flex-direction:column;align-items:stretch}.toolbar .search{min-width:0}
  .filters{flex-direction:column;align-items:stretch}.filters .search{min-width:0}
@@ -703,7 +730,7 @@ def bars(items: list[tuple[str, float, str]], fmt=axis, height: int = 150, every
 
 
 def line_chart(points: list[tuple[int, float]], fmt=axis, height: int = 160, label: str = "", x_fmt=None,
-               base: int = 1000, slots: int = 96, table: bool = True, tip_fmt=None) -> str:
+               base: int = 1000, slots: int = 96, table: bool = True, tip_fmt=None, whole: bool = False) -> str:
     """Линия с лёгкой заливкой — один ряд во времени: скорость, подключения.
 
     Точек может быть сотни; в график идёт не больше slots отсчётов (среднее
@@ -719,6 +746,9 @@ def line_chart(points: list[tuple[int, float]], fmt=axis, height: int = 160, lab
         pts.append((chunk[0][0], sum(v for _, v in chunk) / len(chunk)))
     n = len(pts)
     top = _nice_top(max(v for _, v in pts), base)
+    lines = 2 if height < 150 else 4
+    if whole:                                    # счёт штуками: деления шкалы — целые числа
+        top = max(lines, -(-int(top) // lines) * lines)
     xy = [((i + 0.5) / n * 100, 100 - v / top * 100) for i, (_, v) in enumerate(pts)]
     path = " ".join(f"{'M' if i == 0 else 'L'}{x:.2f},{y:.2f}" for i, (x, y) in enumerate(xy))
     wash = f"{path} L{xy[-1][0]:.2f},100 L{xy[0][0]:.2f},100 Z"
@@ -728,7 +758,7 @@ def line_chart(points: list[tuple[int, float]], fmt=axis, height: int = 160, lab
                     f'<i class="pt"></i><div class="tip{_tip_side(i, n)}"><em>{esc(tip_fmt(t))}</em>'
                     f'<span>{esc(label)}<b>{esc(fmt(v))}</b></span></div></div>')
     marks = _x_labels(n, 5)
-    out = (f'<div class="viz"><div class="viz-plot" style="--h:{height}px">{_grid(top, fmt, 2 if height < 150 else 4)}'
+    out = (f'<div class="viz"><div class="viz-plot" style="--h:{height}px">{_grid(top, fmt, lines)}'
            f'<svg class="viz-line" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" '
            f'aria-label="{esc(label)}"><path class="wash" d="{wash}"/><path class="ln" d="{path}"/></svg>'
            f'<div class="viz-cols">{"".join(cols)}</div></div>'
@@ -783,26 +813,30 @@ END_TITLES = {"blocked": "заблокирован", "manual": "сменён в�
 def timeline(periods: list[dict], start: float, now: float, end: float) -> str:
     """Лента адресов во времени: каждый адрес — отрезок, цвет — чем он кончился.
 
-    Шкала — от start до end (как у графика по дням под лентой); нынешний адрес
-    тянется до now, остаток до конца шкалы пуст.
-    periods — от старых к новым: {"ip", "start", "end", "kind", "tip": [(подпись, значение)]}."""
+    Шкала — от start до end; нынешний адрес тянется до now, остаток пуст.
+    periods — от старых к новым: {"ip", "start", "end", "kind", "tip": [(подпись, значение, цвет или "")]}.
+    В подсказке — всё про адрес; строка с цветом — доля протокола (метка-штрих рядом)."""
     total = max(end - start, 1)
     segs = []
     shown = [p for p in periods if (p["end"] or now) > start]
     for i, p in enumerate(shown):
         a, b = max(p["start"] or start, start), min(p["end"] or now, now)
         frac = max(b - a, 0) / total
-        # Срок внутри отрезка — только когда он заведомо помещается и на телефоне.
-        text = f"<span>{esc(span(b - a))}</span>" if frac >= 0.16 else ""
-        rows = "".join(f"<span>{esc(k)}<b>{esc(v)}</b></span>" for k, v in p.get("tip") or [])
-        segs.append(f'<div class="seg {p["kind"]}" tabindex="0" style="flex:{max(frac, 0.002):.4f}">{text}'
-                    f'<div class="tip{_tip_side(i, len(shown))}"><em>{esc(p["ip"])} · '
-                    f'{END_TITLES[p["kind"]]}</em>{rows}</div></div>')
+        # Срок внутри отрезка — только когда он заведомо помещается (на телефоне подписи скрыты).
+        text = f"<span>{esc(span(b - a))}</span>" if frac >= 0.1 else ""
+        rows = "".join(
+            f'<span{" class=pr" if color else ""}>{f"<i style=background:{color}></i>" if color else ""}'
+            f'{esc(k)}<b>{esc(v)}</b></span>' for k, v, color in p.get("tip") or [])
+        segs.append(f'<div class="tseg {p["kind"]}" tabindex="0" style="flex:{max(frac, 0.002):.4f}">{text}'
+                    f'<div class="tip{_tip_side(i, len(shown))}"><strong>{esc(p["ip"])}</strong>'
+                    f'<em>{END_TITLES[p["kind"]]}</em>{rows}</div></div>')
     if end > now:
         segs.append(f'<div style="flex:{(end - now) / total:.4f}"></div>')
+    # Шкала дат: шесть отметок через равные промежутки.
+    ticks = "".join(f"<span>{day(start + total * k / 5)}</span>" for k in range(6))
     keys = "".join(f'<span><i class="sw {k}"></i>{t}</span>' for k, t in END_TITLES.items())
-    return f'<div class="tl-strip">{"".join(segs)}</div><div class="legend status">{keys}</div>'
-
+    return (f'<div class="tl-strip">{"".join(segs)}</div><div class="tl-x">{ticks}</div>'
+            f'<div class="legend status">{keys}</div>')
 
 # --- Скрипты ------------------------------------------------------------------
 #

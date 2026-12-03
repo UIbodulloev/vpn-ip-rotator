@@ -37,7 +37,14 @@ create table if not exists load (
     ts integer primary key, server_ip text, keys_online integer, awg_online integer,
     mem_avail integer, swap_used integer, disk_pct integer, load1 real);
 create table if not exists meta (k text primary key, v text);
+create table if not exists events (
+    t integer, source text, kind text, body text,
+    primary key (t, source, kind, body));
 """
+
+# Сколько хранить события сторожей. Их единицы-десятки в день, строка — сотня
+# байт: полгода — это сотни килобайт, зато видно историю по неделям и месяцам.
+EVENTS_KEEP = 180 * 86400
 
 
 def delta(prev: int, cur: int) -> int:
@@ -125,6 +132,15 @@ class Stats:
                         (system.get("load") or [0])[0], added if span else None, span))
             # Нагрузку храним 90 дней — дальше она никому не интересна.
             db.execute("delete from load where ts < ?", (ts - 90 * 86400,))
+            # События сторожей: в снимке только последние 40, а здесь копятся.
+            # Один и тот же снимок приносит их снова и снова — первичный ключ
+            # не даёт задвоить.
+            for e in snap.get("events") or []:
+                if isinstance(e, dict) and e.get("t"):
+                    db.execute("insert or ignore into events values (?,?,?,?)",
+                               (int(e["t"]), str(e.get("source", "")), str(e.get("kind", "")),
+                                json.dumps(e, ensure_ascii=False, sort_keys=True)))
+            db.execute("delete from events where t < ?", (ts - EVENTS_KEEP,))
         self.latest = {**snap, "server_ip": server_ip, "collected": ts}
         tmp = self.latest_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.latest, ensure_ascii=False))
@@ -244,6 +260,19 @@ class Stats:
             return db.execute("select ts, keys_online, awg_online, mem_avail from load where ts >= ? "
                               "order by ts", (int(time.time()) - hours * 3600,)).fetchall()
 
+
+    def events(self, since: int = 0, limit: int = 2000) -> list[dict[str, Any]]:
+        """События сторожей, от новых к старым."""
+        with self.db() as db:
+            rows = db.execute("select body from events where t >= ? order by t desc limit ?",
+                              (since, limit)).fetchall()
+        out = []
+        for (body,) in rows:
+            try:
+                out.append(json.loads(body))
+            except ValueError:
+                continue
+        return out
 
     # --- скорость, подключения, адреса -----------------------------------------
 

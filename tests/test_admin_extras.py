@@ -82,20 +82,77 @@ class EventsFilterTest(Base):
         self.assertEqual(pages.event_filter(self.events, "fail", first_day), [])
         self.assertEqual(len(pages.event_filter(self.events, "мусор", "")), 4)
 
-    def test_лента_с_заголовками_дней_и_счётчиками(self):
+    def test_метки_фильтра_со_счётчиками(self):
         html = pages.events_block(self.ctx(), self.events)
-        self.assertEqual(html.count('class="day-head"'), 2)
-        self.assertIn("Все события · 4", html)
-        self.assertIn("Сбои и перезапуски · 1", html)
+        self.assertRegex(html, r'class="on">Все<span>4</span>')
+        self.assertIn("Сбои и перезапуски<span>1</span>", html)
         html = pages.events_block(self.ctx(ev="clean"), self.events)
         self.assertIn("уборщик освободил", html)
         self.assertNotIn("ядро не отвечает", html)
-        self.assertIn("таких событий нет", pages.events_block(self.ctx(ev="fail", day="01.01"), self.events))
+        self.assertIn("таких событий нет", pages.events_block(self.ctx(ev="clean"), self.events[:2]))
 
-    def test_на_странице_здоровья(self):
+    def test_группы_по_времени_без_перекрытий(self):
+        import calendar
+        now = calendar.timegm((2026, 12, 3, 9, 0, 0))                    # четверг, 12:00 МСК
+        def at(day_, month=12, hour=6):
+            return {"t": calendar.timegm((2026, month, day_, hour, 0, 0)), "kind": "restarted", "text": "x",
+                    "source": "здоровье"}
+        events = [at(3), at(2), at(2, hour=1), at(1), at(30, 11), at(29, 11), at(24, 11), at(10, 11), at(20, 10), at(2, 9)]
+        groups = pages.event_buckets(events, now)
+        self.assertEqual([g["title"] for g in groups],
+                         ["Сегодня, 03.12", "Вчера, 02.12", "Вторник, 01.12", "Понедельник, 30.11",
+                          "23–29 ноября", "9–15 ноября", "Октябрь 2026", "Сентябрь 2026"])
+        self.assertEqual([g["open"] for g in groups], [True] + [False] * 7, "раскрыт только последний день")
+        self.assertEqual([len(g["events"]) for g in groups], [1, 2, 1, 1, 2, 1, 1, 1])
+        self.assertEqual(sum(len(g["events"]) for g in groups), len(events), "каждое событие — ровно в одной группе")
+        self.assertEqual([g["kind"] for g in groups], ["day"] * 4 + ["week"] * 2 + ["month"] * 2)
+
+    def test_последний_день_раскрыт_даже_если_он_давно(self):
+        """Событий не было неделю — раскрываем последний день, где они есть, а не пустое «сегодня»."""
+        import calendar
+        now = calendar.timegm((2026, 12, 20, 9, 0, 0))
+        old = {"t": calendar.timegm((2026, 12, 3, 6, 0, 0)), "kind": "down", "text": "x", "source": "здоровье"}
+        groups = pages.event_buckets([old], now)
+        self.assertEqual((groups[0]["kind"], groups[0]["open"]), ("day", True))
+        self.assertEqual(pages.event_buckets([], now), [])
+
+    def test_на_странице_здоровья_группы_раскрываются(self):
+        self.stats.ingest({**snapshot(int(time.time()), 0, 0, 0), "events": self.events}, "3.3.3.3")
         _, _, body = pages.health(self.ctx())
-        self.assertIn('action="/health#events"', body)
-        self.assertIn('name="ev"', body)
+        opened = re.findall(r'<details class="grp flat"( open)?>', body)
+        self.assertGreaterEqual(len(opened), 2)
+        self.assertEqual(opened.count(" open"), 1)
+        self.assertEqual(opened[0], " open")
+        self.assertIn('href="/health?ev=fail#events"', body)
+        self.assertIn('href="/health#events"', body, "ссылка «Все» — без пустого вопросительного знака")
+
+    def test_события_копятся_в_базе_без_повторов(self):
+        now = int(time.time())
+        fresh = [{"t": now - 60, "kind": "down", "text": "ядро не отвечает", "source": "здоровье"},
+                 {"t": now - 30, "kind": "blocked", "user": "anna", "others": ["1.2.3.4"], "source": "устройства"}]
+        for _ in range(3):                                   # снимок приносит одни и те же события раз за разом
+            self.stats.ingest({**snapshot(now, 0, 0, 0), "events": fresh}, "3.3.3.3")
+        mine = ("ядро не отвечает", ["1.2.3.4"])            # тестовый снимок несёт и свои события — их не считаем
+        stored = [e for e in self.stats.events() if e.get("text") in mine or e.get("others") in mine]
+        self.assertEqual([e["kind"] for e in stored], ["blocked", "down"], "от новых к старым, без повторов")
+        self.assertEqual(stored[0]["others"], ["1.2.3.4"], "событие хранится целиком")
+        # Старше полугода — уходит.
+        ancient = {"t": now - 200 * 86400, "kind": "tight", "text": "давно", "source": "здоровье"}
+        self.stats.ingest({**snapshot(now + 1, 0, 0, 0), "events": [ancient]}, "3.3.3.3")
+        self.assertNotIn("давно", [e.get("text") for e in self.stats.events()])
+
+    def test_проверки_сторожа_компактно(self):
+        report = {"приоритеты": "VPN защищён (+0)", "docker": "ok", "xray": "отвечает", "mirror": "отвечает",
+                  "память": "свободно 372 МБ", "диск": "занято 80%", "списки": "свежие"}
+        self.stats.latest = {**self.stats.latest, "system": {**self.stats.latest["system"], "watchdog": report}}
+        _, _, body = pages.health(self.ctx())
+        self.assertIn("Все 4 проверок в порядке", body)
+        self.assertIn("Все проверки · 4", body)
+        self.assertEqual(body.count("свободно 372 МБ"), 0, "память и диск уже показаны шкалами вверху")
+        report["xray"] = "не отвечает (3)"
+        _, _, body = pages.health(self.ctx())
+        self.assertIn("Не в порядке: 1 из 4", body)
+        self.assertLess(body.index("Ядро VLESS (3x-ui)"), body.index("Все проверки ·"), "сломанное — на виду, не в свёрнутом списке")
 
 
 class ServerWordsTest(Base):

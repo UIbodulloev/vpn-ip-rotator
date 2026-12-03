@@ -49,6 +49,8 @@ def enrich(rows: list[dict[str, Any]], stats: dict[str, dict[str, Any]], started
         was = (p.get("entry") or {}).get("was") or {}
         counted = bool(s) or bool(was) or (p["end"] is None) or (p["end"] or 0) >= started
         p["traffic"] = (s.get("total") or was.get("traffic") or 0) if counted else None
+        p["by_proto"] = ({k: s[k] for k in ("hy2", "vless", "awg") if s.get(k)} or was.get("by_proto") or {}) \
+            if counted else {}
         p["peak_hour"] = s.get("peak_hour") or was.get("peak_hour") or 0
         p["clients"] = s.get("clients") or was.get("clients") or 0
         p["peak_online"] = s.get("peak_online") if s.get("peak_online") is not None else was.get("peak_online")

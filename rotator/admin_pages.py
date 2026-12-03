@@ -9,7 +9,7 @@ from typing import Any
 
 from . import blocks, modes, routing
 from .admin_ops import ISSUE_KINDS, Ops
-from .admin_ui import (END_TITLES, ORDER_JS, PROTO_NAME, PROTO_ORDER, ago, avatar, axis, badge, bar_list, bars, button, change,
+from .admin_ui import (END_TITLES, ORDER_JS, PROTO_COLOR, PROTO_NAME, PROTO_ORDER, ago, avatar, axis, badge, bar_list, bars, button, change,
                        clock, day,
                        esc, flash, head, icon, kpi, kv, legend, line_chart, mbps, plain, seg, share, size, span,
                        stacked_bars, stat_row, table_view, timeline, when)
@@ -38,8 +38,8 @@ class Ctx:
 
 
 def link(path: str, **params) -> str:
-    return path + ("?" + urllib.parse.urlencode({k: v for k, v in params.items() if v not in ("", None)})
-                   if params else "")
+    query = urllib.parse.urlencode({k: v for k, v in params.items() if v not in ("", None)})
+    return path + ("?" + query if query else "")
 
 
 # --- Сводные данные -----------------------------------------------------------
@@ -280,7 +280,7 @@ def online_block(c: Ctx, hours: int, height: int = 170) -> str:
     long = hours > 48
     return (stat_row([("Пик", plain(max(values))), ("В среднем", f"{sum(values) / len(values):.1f}".replace(".", ",")),
                       ("Сейчас", plain(values[-1]))])
-            + line_chart(pts, fmt=plain, height=height, label="Подключено", x_fmt=day if long else clock,
+            + line_chart(pts, fmt=plain, height=height, label="Подключено", whole=True, x_fmt=day if long else clock,
                          tip_fmt=(lambda t: f"{day(t)} {clock(t)}") if long else clock))
 
 
@@ -291,32 +291,75 @@ EVENT_GROUPS = {"fail": ("Сбои и перезапуски", ("down", "restart
                 "clean": ("Уборка диска", ("cleaned",))}
 
 
+def stored_events(c: Ctx) -> list[dict]:
+    """События из базы бота (копятся полгода); пока база пуста — из последнего снимка."""
+    rows = c.stats.events(int(c.now) - 180 * 86400)
+    return rows or list(reversed(c.snap.get("events") or []))
+
+
 def event_filter(events: list[dict], kind: str, on_day: str) -> list[dict]:
     kinds = EVENT_GROUPS[kind][1] if kind in EVENT_GROUPS else None
     return [e for e in events if (kinds is None or e.get("kind") in kinds)
             and (not on_day or day(e.get("t") or 0) == on_day)]
 
 
+def event_buckets(events: list[dict], now: float) -> list[dict]:
+    """События (от новых к старым) по раскрывающимся группам: последний день —
+    отдельно и раскрыт; дальше по дням в пределах недели, по неделям в пределах
+    пяти недель и по месяцам — чем старше, тем крупнее группа."""
+    if not events:
+        return []
+    def day_no(ts: float) -> int:
+        return int((ts + MSK) // 86400)
+    today, newest = day_no(now), day_no(events[0].get("t") or 0)
+    this_week = blocks.group_key(now, "week")[0]
+    # Границы без перекрытий: дни — только текущей недели (и последний день с
+    # событиями), недели — в текущем и прошлом месяце, всё более раннее — месяцами.
+    months_back = {blocks.group_key(now, "month")[0], blocks.group_key(month_start(now, 1), "month")[0]}
+    out: list[dict] = []
+    index: dict[tuple, dict] = {}
+    for e in events:
+        ts = e.get("t") or 0
+        d = day_no(ts)
+        wk, week_title = blocks.group_key(ts, "week")
+        mk, month_title = blocks.group_key(ts, "month")
+        if d == newest or wk == this_week:
+            name = ("Сегодня" if d == today else "Вчера" if d == today - 1
+                    else blocks.WEEKDAYS[time.gmtime(ts + MSK).tm_wday].capitalize())
+            key, title, kind = ("day", d), f"{name}, {day(ts)}", "day"
+        elif mk in months_back:
+            key, title, kind = ("week", wk), week_title, "week"
+        else:
+            key, title, kind = ("month", mk), month_title, "month"
+        if key not in index:
+            index[key] = {"title": title, "kind": kind, "events": [], "open": not out}
+            out.append(index[key])
+        index[key]["events"].append(e)
+    return out
+
+
 def events_block(c: Ctx, events: list[dict]) -> str:
-    """Лента событий с фильтром по виду и по дню. Сторожа хранят последние
-    40 событий — фильтр выбирает из них, а не из архива."""
-    kind, on_day = c.q.get("ev", ""), c.q.get("day", "")
-    days = list(dict.fromkeys(day(e.get("t") or 0) for e in events))
+    """Лента событий: фильтр по виду и раскрывающиеся группы по времени."""
+    kind = c.q.get("ev", "") if c.q.get("ev", "") in EVENT_GROUPS else ""
+    chips = [("", "Все", len(events))] + [(k, title, len(event_filter(events, k, "")))
+                                           for k, (title, _) in EVENT_GROUPS.items()]
+    bar = '<div class="chips">' + "".join(
+        f'<a href="{link("/health", ev=k)}#events" class="{"on" if k == kind else ""}">{esc(t)}<span>{n}</span></a>'
+        for k, t, n in chips if n or not k) + "</div>"
+    shown = event_filter(events, kind, "")
+    if not shown:
+        return bar + '<div class="empty">таких событий нет</div>'
+    groups = []
+    for g in event_buckets(shown, c.now):
+        parts = [f"{title.split()[0].lower()} {n}" for k, (title, kinds) in EVENT_GROUPS.items()
+                 for n in [sum(1 for e in g["events"] if e.get("kind") in kinds)] if n]
+        groups.append(f'<details class="grp flat"{" open" if g["open"] else ""}><summary><b>{esc(g["title"])}</b>'
+                      f'<span class="muted">{len(g["events"])} · {esc(", ".join(parts))}</span></summary>'
+                      f'{feed(g["events"], by_day=g["kind"] != "day", time_only=True)}</details>')
+    return bar + "".join(groups)
 
-    def options(current: str, pairs: list[tuple[str, str]]) -> str:
-        return "".join(f'<option value="{esc(k)}"{" selected" if k == current else ""}>{esc(v)}</option>'
-                       for k, v in pairs)
-    kinds = [("", f"Все события · {len(events)}")] + [
-        (k, f"{title} · {len(event_filter(events, k, ''))}") for k, (title, _) in EVENT_GROUPS.items()]
-    form = (f'<form class="filters" method="get" action="/health#events">'
-            f'<select name="ev" aria-label="Вид события">{options(kind, kinds)}</select>'
-            f'<select name="day" aria-label="День">{options(on_day, [("", "Все дни")] + [(d, d) for d in days])}</select>'
-            f'<button class="btn">Показать</button></form>')
-    shown = event_filter(events, kind, on_day)
-    return form + (feed(shown, by_day=True) if shown else '<div class="empty">таких событий нет</div>')
 
-
-def feed(events: list[dict], by_day: bool = False) -> str:
+def feed(events: list[dict], by_day: bool = False, time_only: bool = False) -> str:
     if not events:
         return '<div class="empty">событий пока нет</div>'
     rows = []
@@ -339,7 +382,7 @@ def feed(events: list[dict], by_day: bool = False) -> str:
                     "shared": ("warn", "shield"), "unblocked": ("ok", "unlock")}.get(kind, ("", "pulse"))
         rows.append(f'<div class="ev"><span class="ic {tone}">{icon(ic)}</span><p>{text}'
                     f'<br><span class="muted small">{esc(e.get("source", ""))}</span></p>'
-                    f'<time>{clock(e.get("t") or 0) if by_day else when(e.get("t"))}</time></div>')
+                    f'<time>{clock(e.get("t") or 0) if by_day or time_only else when(e.get("t"))}</time></div>')
     return '<div class="feed">' + "".join(rows) + "</div>"
 
 
@@ -720,24 +763,45 @@ def addresses(c: Ctx) -> tuple[str, str, str]:
                    f"в среднем {mbps(traffic * 8 / covered / 1e6)}" if traffic else "учёта ещё не было", "pulse"))
     out.append("</div>")
 
-    # Лента адресов и трафик по дням — на одной шкале времени, друг под другом.
+    # Два отдельных блока: лента адресов и трафик по дням (с долями протоколов рядом).
     n_days = max(1, int((now - since) // 86400) + 1) if days == 0 else days
     n_days = min(n_days, 120)
     daily = c.stats.daily(n_days, shift=MSK)
     t0, t1 = daily[0][0], daily[-1][0] + 86400
     strip = []
     for p in reversed(shown):
-        tip = [("появился", when(p["start"]) if p["start"] else "раньше начала журнала"),
-               ("прожил", span(p["lived"]) if p["lived"] else "—")]
+        tip = [("начал работать", f"{day(p['start'])} {clock(p['start'])}" if p["start"] else "раньше начала журнала", ""),
+               ("закончил", f"{day(p['end'])} {clock(p['end'])}" if p["end"] else "работает сейчас", ""),
+               ("прожил", span(p["lived"]) if p["lived"] else "—", "")]
         if p.get("traffic") is not None:
-            tip.append(("трафик", size(p["traffic"])))
+            tip.append(("трафик", size(p["traffic"]), ""))
+            tip += [(PROTO_NAME[k], size(p["by_proto"][k]), PROTO_COLOR[k]) for k in PROTO_ORDER if p["by_proto"].get(k)]
+        else:
+            tip.append(("трафик", "учёта ещё не было", ""))
         if p.get("speed"):
-            tip.append(("средняя скорость", mbps(p["speed"])))
+            tip.append(("средняя скорость", mbps(p["speed"]), ""))
+        if p.get("peak_speed"):
+            tip.append(("пик часа", mbps(p["peak_speed"]), ""))
+        if p.get("clients"):
+            tip.append(("людей", f"{p['clients']}" + (f", разом до {p['peak_online']}" if p.get("peak_online") else ""), ""))
         strip.append({"ip": p["ip"], "start": p["start"] or t0, "end": p["end"], "kind": p["kind"], "tip": tip})
-    out.append(f'<div class="card sec"><h2>Адреса во времени</h2><p class="sub">каждый отрезок — один адрес; '
-               f'ниже — трафик по дням на той же шкале · наведите или нажмите</p>'
-               f'<div class="on-axis">{timeline(strip, t0, min(t1, max(now, t0 + 1)), t1)}</div>'
-               f'<h3 class="h3">Трафик по дням</h3>{legend()}{stacked_bars(daily)}</div>')
+    ended = [p for p in shown if p["kind"] != "now" and p["lived"]]
+    facts = [("Адресов за период", str(len(shown)))]
+    if ended:
+        longest_one = max(ended, key=lambda p: p["lived"])
+        facts.append(("Дольше всех прожил", f'{esc(longest_one["ip"])} · {span(longest_one["lived"])}'))
+    if blocked and lived:
+        fastest = min((p for p in blocked if p["lived"]), key=lambda p: p["lived"])
+        facts.append(("Быстрее всех заблокирован", f'{esc(fastest["ip"])} · {span(fastest["lived"])}'))
+    out.append(f'<div class="card sec"><h2>Адреса во времени</h2><p class="sub">каждый отрезок — один адрес · '
+               f'наведите или нажмите на отрезок, чтобы увидеть всё про адрес</p>{stat_row(facts)}'
+               f'{timeline(strip, t0, min(t1, max(now, t0 + 1)), t1)}</div>')
+    out.append('<div class="grid g21 sec">')
+    out.append(f'<div class="card"><h2>Трафик по дням</h2><p class="sub">по протоколам · время московское</p>'
+               f'{legend()}{stacked_bars(daily)}</div>')
+    out.append(f'<div class="card"><h2>По протоколам</h2><p class="sub">доля трафика за {period}</p>'
+               f'{stat_row([("Всего", size(traffic))])}{share(c.stats.by_proto(int(since)))}</div>')
+    out.append("</div>")
 
     t_seg = seg([("24", link("/addresses", **{**keep, "t": "24"}) + "#load", "Сутки"),
                  ("168", link("/addresses", **{**keep, "t": "168"}) + "#load", "7 дней"),
@@ -754,16 +818,18 @@ def addresses(c: Ctx) -> tuple[str, str, str]:
                  ("month", link("/addresses", **{**keep, "g": "month"}) + "#history", "По месяцам")], by)
     longest = max([p["lived"] or 0 for p in shown] + [1])
     hist = []
-    for g in blocks.groups(shown, by, now):
+    # Раскрыта только свежая группа: остальное — одной строкой с итогами, по нажатию.
+    for i, g in enumerate(blocks.groups(shown, by, now)):
         total = f" · трафик {size(g['traffic'])}" if g["traffic"] else ""
-        avg = f" · адрес жил в среднем {span(g['avg_lived'])}" if g["avg_lived"] else ""
-        hist.append(f'<div class="group"><b>{esc(g["title"])}</b><span class="muted small">адресов {len(g["rows"])} · '
-                    f'блокировок {g["blocked"]}{total}{avg}</span></div>')
-        hist.append('<div class="list">' + "".join(address_row(c, p, longest) for p in g["rows"]) + "</div>")
+        avg = f" · жил в среднем {span(g['avg_lived'])}" if g["avg_lived"] else ""
+        hist.append(f'<details class="grp"{" open" if i == 0 else ""}><summary><b>{esc(g["title"])}</b>'
+                    f'<span class="muted">адресов {len(g["rows"])} · блокировок {g["blocked"]}{total}{avg}</span>'
+                    f'</summary><div class="list">' + "".join(address_row(c, p, longest) for p in g["rows"])
+                    + "</div></details>")
     out.append(f'<div class="sec" id="history"><div class="toolbar"><h2 class="h2">История адресов</h2>{g_seg}</div>'
                f'{"".join(hist) or "<div class=empty>смен адреса ещё не было</div>"}'
                f'<p class="muted small" style="margin-top:10px">Трафик по адресам считается с {when(started)}; '
-               f'подробности блокировок записываются с версии бота от декабря 2026.</p></div>')
+               f'подробности блокировок записываются с декабря 2026.</p></div>')
 
     out.append(f'<div class="sec"><h2 class="h2">Что общего у блокировок</h2>{block_insights(blocks.insights(shown))}</div>')
 
@@ -982,22 +1048,43 @@ def health(c: Ctx) -> tuple[str, str, str]:
     out.append(gauge("Нагрузка", load[0], 2, f"{load[0]}", 75))
     out.append("</div>")
 
-    out.append(f'<div class="card sec"><h2>Подключено людей</h2><p class="sub">за сутки · ключи и AmneziaWG вместе</p>'
-               f'{online_block(c, 24)}</div>')
-
+    # Проверок у сторожа под два десятка. Когда всё в порядке, читать их по одной
+    # незачем: сверху — итог (или то, что сломано), показатели — короткими
+    # строками, полный список — по нажатию.
     def check_row(k: str, v: str) -> str:
-        title, state = CHECK_TITLES.get(k, k), check_state(k, v)
-        if state == "info":
-            return (f'<div class="ev"><span class="ic">{icon("pulse")}</span><p>{esc(title)}</p>'
-                    f'<time>{esc(v)}</time></div>')
-        tone, ic = {"ok": ("ok", "check"), "fixed": ("ok", "refresh"), "bad": ("bad", "alert")}[state]
-        return (f'<div class="ev"><span class="ic {tone}">{icon(ic)}</span><p>{esc(title)}</p>'
-                f'<time>{badge(v, tone)}</time></div>')
-    checks = "".join(check_row(k, str(v)) for k, v in report.items()) or '<div class="empty">нет данных</div>'
-    out.append(f'<div class="grid g2 sec"><div class="card"><h2>Проверки сторожа здоровья</h2>'
-               f'<p class="sub">раз в минуту · упавшее поднимается само</p>{checks}</div>'
-               f'<div class="card" id="events"><h2>События</h2><p class="sub">последние 40 · сначала новые</p>'
-               f'{events_block(c, list(reversed(snap.get("events") or [])))}</div></div>')
+        state = check_state(k, v)
+        tone, ic = {"ok": ("ok", "check"), "fixed": ("ok", "refresh"), "bad": ("bad", "alert"),
+                    "info": ("", "pulse")}[state]
+        return (f'<div class="ev tight"><span class="ic {tone}">{icon(ic)}</span><p>{esc(CHECK_TITLES.get(k, k))}</p>'
+                f'<time>{badge(v, tone) if tone else esc(v)}</time></div>')
+    states = {k: check_state(k, str(v)) for k, v in report.items()}
+    bad = [k for k, st_ in states.items() if st_ == "bad"]
+    fixed = [k for k, st_ in states.items() if st_ == "fixed"]
+    services = [k for k, st_ in states.items() if st_ != "info"]
+    if not report:
+        checks = '<div class="empty">нет данных</div>'
+    else:
+        if bad:
+            verdict = flash("bad", f"Не в порядке: {len(bad)} из {len(services)}")
+        elif fixed:
+            verdict = flash("warn", f"Сторож только что чинил сам: {esc(', '.join(CHECK_TITLES.get(k, k) for k in fixed))}")
+        else:
+            verdict = flash("ok", f"Все {len(services)} проверок в порядке")
+        # Память, диск и нагрузка уже показаны шкалами вверху страницы — здесь их не повторяем.
+        measures = "".join(
+            f'<div class="ev tight"><span class="ic">{icon("shield")}</span><p>{esc(CHECK_TITLES.get(k, k))}<br>'
+            f'<span class="muted small">{esc(str(report[k]))}</span></p></div>'
+            for k, st_ in states.items() if st_ == "info" and k not in CHECK_MEASURES)
+        rest = [k for k in services if k not in bad]
+        checks = (verdict + "".join(check_row(k, str(report[k])) for k in bad) + measures
+                  + (f'<details class="more" style="margin-top:12px"><summary>Все проверки · {len(services)}</summary>'
+                     + "".join(check_row(k, str(report[k])) for k in rest) + "</details>" if rest else ""))
+    out.append(f'<div class="grid g21 sec"><div class="card"><h2>Подключено людей</h2>'
+               f'<p class="sub">за сутки · ключи и AmneziaWG вместе</p>{online_block(c, 24)}</div>'
+               f'<div class="card"><h2>Проверки сторожа</h2><p class="sub">раз в минуту · упавшее поднимается само</p>'
+               f'{checks}</div></div>')
+    out.append(f'<div class="card sec" id="events"><h2>События</h2><p class="sub">сторожа здоровья и устройств · '
+               f'история хранится полгода</p>{events_block(c, stored_events(c))}</div>')
     return "Здоровье", "/health", "".join(out)
 
 

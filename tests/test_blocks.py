@@ -284,6 +284,11 @@ class ChartsTest(unittest.TestCase):
         self.assertIn("non-scaling-stroke", ui.CSS)
         self.assertIn("данных пока мало", ui.line_chart([(1, 1.0)]))
 
+    def test_шкала_счёта_целыми_числами(self):
+        """Подключений два — на оси 0, 1, 2, 3, 4, а не «0, 0, 1, 2, 2»."""
+        html = ui.line_chart([(1_800_000_000, 2.0), (1_800_000_300, 2.0)], fmt=ui.plain, whole=True)
+        self.assertEqual(re.findall(r'class="gl[^"]*" style="[^"]+"><span>(\d+)</span>', html), ["0", "1", "2", "3", "4"])
+
     def test_подписи_скорости(self):
         self.assertEqual([ui.mbps(v) for v in (0, 0.85, 3.14, 5.0, 31.4)],
                          ["0", "850 Кбит/с", "3,1 Мбит/с", "5 Мбит/с", "31 Мбит/с"])
@@ -300,15 +305,32 @@ class ChartsTest(unittest.TestCase):
         self.assertEqual(re.findall(r"<b class=alt>(\w)</b>", html), ["a", "c"], "последняя подпись остаётся всегда")
 
     def test_лента_адресов(self):
-        periods = [{"ip": "1.1.1.1", "start": 0, "end": 500, "kind": "blocked", "tip": [("прожил", "8 мин")]},
+        periods = [{"ip": "1.1.1.1", "start": 0, "end": 500, "kind": "blocked",
+                    "tip": [("прожил", "8 мин", ""), ("Hysteria2", "5 ГБ", "var(--p-hy2)")]},
                    {"ip": "2.2.2.2", "start": 500, "end": None, "kind": "now", "tip": []}]
         html = ui.timeline(periods, 0, 800, 1000)
-        self.assertEqual(html.count('class="seg '), 2)
+        self.assertEqual(html.count('class="tseg '), 2)
         self.assertIn("flex:0.5000", html)
         self.assertIn("flex:0.3000", html)                      # нынешний адрес тянется до «сейчас»
         self.assertIn("flex:0.2000", html)                      # а остаток шкалы пуст
+        self.assertIn("<strong>1.1.1.1</strong>", html)
+        self.assertIn("background:var(--p-hy2)", html, "доля протокола в подсказке — с цветной меткой")
+        scale = re.search(r'<div class="tl-x">(.*?)</div>', html).group(1)
+        self.assertEqual(scale.count("<span>"), 6, "у ленты своя шкала дат — шесть отметок")
         for label in ui.END_TITLES.values():
             self.assertIn(label, html, "цвет состояния всегда с подписью")
+
+    def test_имена_стилей_графиков_не_совпадают_с_чужими(self):
+        """Отрезки ленты назывались .seg, как переключатель периодов, унаследовали
+        от него обрезку содержимого — и подсказка у ленты не показывалась."""
+        import re as _re
+        css = ui.CSS
+        clipping = set(_re.findall(r"\.([a-z][\w-]*)\{[^}]*overflow(?:-x|-y)?:(?:auto|hidden|scroll)", css))
+        self.assertIn("seg", clipping, "переключатель периодов по-прежнему прокручивается внутри себя")
+        for holder in ("tseg", "vc", "vp"):                  # те, внутри кого живёт подсказка
+            self.assertNotIn(holder, clipping, f".{holder} обрежет подсказку")
+        self.assertNotIn('class="seg ', ui.timeline([{"ip": "1.1.1.1", "start": 0, "end": None, "kind": "now",
+                                                      "tip": []}], 0, 10, 20))
 
     def test_цвета_протоколов_есть_для_обеих_тем(self):
         light, dark = ui.CSS.split("@media (prefers-color-scheme:dark)")[0], ui.CSS.split("prefers-color-scheme:dark")[1]
@@ -342,11 +364,27 @@ class AddressPageTest(unittest.TestCase):
     def test_страница_целиком(self):
         body = self.page()
         for needle in ("Адреса во времени", "Блокировок за 30 дней", "Адрес живёт до блокировки", "Нагрузка на сервер",
+                       "начал работать", "закончил", "работает сейчас", "Дольше всех прожил", "Трафик по дням",
+                       "По протоколам",
                        "Скорость", "Подключения", "История адресов", "Что общего у блокировок", "По подсетям",
                        "Что было при блокировке", "рабочий UDP 39444 ❌", "anna", "2.2.x.x", "Сменить адрес",
                        "заблокирован", "сменён вручную", "Frankfurt", 'id="rotate"'):
             self.assertIn(needle, body, needle)
         self.assertNotIn("<script", body)
+
+    def test_история_раскрывается_группами_и_открыта_только_свежая(self):
+        body = self.page(r="all")
+        groups = re.findall(r'<details class="grp"( open)?>', body)
+        self.assertGreaterEqual(len(groups), 2)
+        self.assertEqual(groups[0], " open")
+        self.assertTrue(all(g == "" for g in groups[1:]), "старые недели свёрнуты, итог — в заголовке")
+        self.assertRegex(body, r"<summary><b>[^<]+</b><span class=\"muted\">адресов \d+ · блокировок \d+")
+
+    def test_лента_и_трафик_отдельными_блоками(self):
+        body = self.page()
+        strip, chart = body.index('class="tl-strip"'), body.index("<h2>Трафик по дням</h2>")
+        self.assertIn("</div></div>", body[strip:chart], "лента и трафик по дням — в разных карточках")
+        self.assertIn("Hysteria2", body[strip:chart], "в подсказке ленты — трафик адреса по протоколам")
 
     def test_периоды_и_группировка(self):
         self.assertIn("По месяцам", self.page(r="all", g="month", t="720"))

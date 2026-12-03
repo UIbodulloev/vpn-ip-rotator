@@ -268,7 +268,7 @@ class PagesTest(unittest.TestCase):
             (pages.new_person, {}, ["key.issue", "Только AmneziaWG"]),
             (pages.addresses, {}, ["2.2.2.2", "Сменить адрес", "Frankfurt"]),
             (pages.server_page, {}, ["Перезагрузить", "Восстановить", "Удалить сервер"]),
-            (pages.health, {}, ["sub-mirror", "Проверки сторожа здоровья"]),
+            (pages.health, {}, ["sub-mirror", "Проверки сторожа", "Все проверки ·"]),
             (pages.jobs_page, {}, ["Задачи"]),
         ]
         for fn, q, needles in cases:
