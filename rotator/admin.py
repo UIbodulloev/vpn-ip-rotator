@@ -17,8 +17,9 @@
   * о каждом входе, блокировке и действии бот пишет владельцу в Telegram;
   * сессия — случайный токен в cookie (Secure, HttpOnly, SameSite=Strict), 12 часов;
   * каждое действие — POST с токеном CSRF сессии; опасные переспрашивают;
-  * страницы без скриптов: CSP запрещает их целиком. Одно исключение — страница входа:
-    там разрешён по хешу единственный скрипт, отправляющий форму после шестой цифры кода.
+  * страницы без скриптов: CSP запрещает их целиком. Исключений два, каждое — один скрипт,
+    разрешённый по хешу только на своей странице: вход (ячейки кода, отправка после шестой
+    цифры) и «Порядок людей» (перетаскивание).
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ from typing import Any
 from . import admin_pages as pages
 from . import log, modes, routing
 from .admin_ops import ISSUE_KINDS, NAME_RE, Ops
-from .admin_ui import clock, document, esc, flash, icon, shell
+from .admin_ui import LOGIN_JS, ORDER_JS, clock, document, esc, flash, icon, shell
 from .stats import Stats
 
 logger = log.get("admin")
@@ -143,16 +144,17 @@ class Auth:
 
 # --- Вход ---------------------------------------------------------------------
 
-# Единственный скрипт во всей админке: отправить форму входа, когда набраны
-# шесть цифр. Он есть только на странице входа и разрешён по хешу — CSP
-# пропускает ровно этот текст и никакой другой; на остальных страницах
-# скриптов по-прежнему нет вовсе. Без скрипта вход работает как раньше — кнопкой.
-LOGIN_JS = ("var i=document.querySelector('input[name=code]');"
-            "i.addEventListener('input',function(){"
-            "if(i.value.replace(/\\D/g,'').length===6){i.readOnly=true;i.form.submit()}});")
-LOGIN_CSP = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
-             "script-src 'sha256-" + base64.b64encode(hashlib.sha256(LOGIN_JS.encode()).digest()).decode() + "'; "
-             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+def script_csp(js: str) -> dict[str, str]:
+    """CSP страницы, которой разрешён ровно один скрипт — с этим текстом, по
+    хешу. Любой другой скрипт (вставленный через данные, например) браузер не
+    выполнит. Такие страницы две: вход и «Порядок людей»; тексты — в admin_ui."""
+    digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    return {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+            f"script-src 'sha256-{digest}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+
+
+LOGIN_CSP = script_csp(LOGIN_JS)
+ORDER_CSP = script_csp(ORDER_JS)
 
 
 def login_page(error: str = "") -> bytes:
@@ -160,8 +162,9 @@ def login_page(error: str = "") -> bytes:
 <span class="mark">{icon("shield")}</span><h1>mos8 VPN</h1>
 <p class="muted small" style="margin:0">Введите код из Google Authenticator — вход произойдёт сам</p>
 <form method="post" action="/login" autocomplete="off">
-<input name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autofocus required aria-label="Код"
- autocomplete="one-time-code">
+<div class="otp"><input name="code" id="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autofocus required
+ aria-label="Код из шести цифр" autocomplete="one-time-code">
+<div class="cells" aria-hidden="true"><i></i><i></i><i></i><b>–</b><i></i><i></i><i></i></div></div>
 <div class="err">{esc(error)}</div><button class="btn primary">Войти</button></form></div></div>
 <script>{LOGIN_JS}</script>""")
 
@@ -272,9 +275,10 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
             note, session["flash"] = session.get("flash", ""), ""
             return pages.Ctx(bot=bot, stats=stats, ops=ops, csrf=session["csrf"], q=query, note=note)
 
-        def render(self, session: dict, result: tuple[str, str, str], refresh: int = 0, status: int = 200) -> None:
+        def render(self, session: dict, result: tuple[str, str, str], refresh: int = 0, status: int = 200,
+                   extra: dict | None = None) -> None:
             title, active, content = result
-            self.reply(shell(active, title, content, session["csrf"], refresh), status)
+            self.reply(shell(active, title, content, session["csrf"], refresh), status, extra)
 
         # --- GET ---
         def do_HEAD(self) -> None:                                  # noqa: N802
@@ -294,7 +298,9 @@ def make_handler(bot, stats: Stats, auth: Auth, ops: Ops):
                 if path == "/":
                     return self.render(session, pages.overview(c))
                 if path == "/people":
-                    return self.render(session, pages.people_page(c))
+                    # Правка порядка — единственная страница внутри админки со скриптом (перетаскивание).
+                    return self.render(session, pages.people_page(c),
+                                       extra=ORDER_CSP if query.get("edit") == "1" else None)
                 if path == "/people/new":
                     return self.render(session, pages.new_person(c))
                 if path == "/person":

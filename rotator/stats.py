@@ -204,10 +204,13 @@ class Stats:
             out[int(h)] = int(v or 0)
         return out
 
-    def clients(self) -> list[dict[str, Any]]:
-        """Каждый клиент: трафик за сутки, 7 и 30 дней и за всё время, по протоколам."""
+    def clients(self, mtd_since: int | None = None) -> list[dict[str, Any]]:
+        """Каждый клиент: трафик за сутки, 7 и 30 дней и за всё время, по протоколам.
+        mtd_since — начало текущего месяца: тогда добавляется и «с начала месяца» (mtd)."""
         now = int(time.time())
         windows = {"day": now - 86400, "week": now - 7 * 86400, "month": now - 30 * 86400, "all": 0}
+        if mtd_since is not None:
+            windows = {"mtd": mtd_since, **windows}
         out: dict[tuple[str, str], dict[str, Any]] = {}
         with self.db() as db:
             for key, since in windows.items():

@@ -1,6 +1,7 @@
 """Страницы админки. Каждая возвращает (заголовок, активный раздел, содержимое)."""
 from __future__ import annotations
 
+import calendar
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -8,7 +9,7 @@ from typing import Any
 
 from . import blocks, modes, routing
 from .admin_ops import ISSUE_KINDS, Ops
-from .admin_ui import (END_TITLES, PROTO_NAME, PROTO_ORDER, ago, avatar, axis, badge, bar_list, bars, button, change,
+from .admin_ui import (END_TITLES, ORDER_JS, PROTO_NAME, PROTO_ORDER, ago, avatar, axis, badge, bar_list, bars, button, change,
                        clock, day,
                        esc, flash, head, icon, kpi, kv, legend, line_chart, mbps, plain, seg, share, size, span,
                        stacked_bars, stat_row, table_view, timeline, when)
@@ -43,10 +44,36 @@ def link(path: str, **params) -> str:
 
 # --- Сводные данные -----------------------------------------------------------
 
+def month_start(now: float, back: int = 0) -> int:
+    """Начало месяца по московскому времени; back=1 — прошлого месяца."""
+    t = time.gmtime(now + MSK)
+    year, month = t.tm_year, t.tm_mon - back
+    while month < 1:
+        year, month = year - 1, month + 12
+    return calendar.timegm((year, month, 1, 0, 0, 0)) - MSK
+
+
+# Что сторож пишет про проверку → что это значит. Не всё, что не «ok», — сбой:
+# «поднят» и «перезапущен» — уже починено, «нет» — такого контейнера нет вовсе,
+# а память, диск, нагрузка и приоритеты — показатели, а не «да/нет».
+CHECK_OK = ("ok", "отвечает", "работает", "свежие", "нет")
+CHECK_FIXED = ("поднят", "перезапущен")
+CHECK_MEASURES = ("память", "диск", "нагрузка", "своп")
+
+
+def check_state(key: str, value: str) -> str:
+    """ok — в порядке, fixed — сторож только что починил сам, info — показатель, bad — сбой."""
+    if key in CHECK_MEASURES:
+        return "info"
+    if key == "приоритеты":
+        return "bad" if str(value).startswith("не вышло") else "info"
+    return "ok" if value in CHECK_OK else "fixed" if value in CHECK_FIXED else "bad"
+
+
 def people(c: Ctx) -> list[dict]:
     """Все, кто пользуется VPN: ключи (VLESS + Hysteria2) и клиенты AmneziaWG."""
     snap, now = c.snap, c.now
-    traffic = {(r["proto"], r["client"]): r for r in c.stats.clients()}
+    traffic = {(r["proto"], r["client"]): r for r in c.stats.clients(mtd_since=month_start(now))}
     online = (snap.get("guard") or {}).get("online") or {}
     blocks = {b.get("user") for b in (snap.get("guard") or {}).get("blocks") or []}
     vless, hy2 = snap.get("vless") or {}, snap.get("hy2") or {}
@@ -73,6 +100,7 @@ def people(c: Ctx) -> list[dict]:
                     "enabled": v.get("enabled", True),
                     "devices": len(bound.get("devices") or []), "denied": bound.get("denied", 0),
                     "day": tv.get("day", 0) + th.get("day", 0), "month": tv.get("month", 0) + th.get("month", 0),
+                    "mtd": tv.get("mtd", 0) + th.get("mtd", 0),
                     "all": tv.get("all", 0) + th.get("all", 0),
                     "href": link("/person", k="key", n=name)})
     for p in snap.get("awg") or []:
@@ -83,6 +111,7 @@ def people(c: Ctx) -> list[dict]:
         out.append({"kind": "awg", "name": p.get("name"), "server": p.get("server"), "protos": ["awg"],
                     "live": live, "seen": p.get("handshake", 0), "nets": 0, "blocked": False, "enabled": True,
                     "day": t.get("day", 0), "month": t.get("month", 0), "all": t.get("all", 0),
+                    "mtd": t.get("mtd", 0),
                     "href": link("/person", k="awg", n=p.get("name"), s=p.get("server"))})
     return out
 
@@ -125,8 +154,7 @@ def alerts(c: Ctx) -> list[tuple[str, str]]:
     for b in (snap.get("guard") or {}).get("blocks") or []:
         out.append(("warn", f"Ключ «{esc(b.get('user'))}» работал на двух устройствах — лишнее отрезано "
                             f"(<a href='{link('/person', k='key', n=b.get('user'))}'><u>открыть</u></a>)."))
-    bad = [k for k, v in (system.get("watchdog") or {}).items()
-           if v not in ("ok", "отвечает", "работает", "свежие") and not k in ("память", "диск", "нагрузка")]
+    bad = [CHECK_TITLES.get(k, k) for k, v in (system.get("watchdog") or {}).items() if check_state(k, str(v)) == "bad"]
     if bad:
         out.append(("bad", "Сторож здоровья видит проблему: " + esc(", ".join(bad)) +
                     " — <a href='/health'><u>подробнее</u></a>."))
@@ -145,11 +173,30 @@ def alerts(c: Ctx) -> list[tuple[str, str]]:
 # --- Обзор --------------------------------------------------------------------
 
 def overview(c: Ctx) -> tuple[str, str, str]:
-    rng = c.q.get("d", "30")
-    days = {"7": 7, "30": 30, "90": 90}.get(rng, 30)
+    rng = c.q.get("d", "m")
+    if rng not in ("m", "7", "30", "90"):
+        rng = "m"
     now, snap, st = c.now, c.snap, c.state
-    since = int(now) - days * 86400
-    cur, prev = c.stats.by_proto(since), c.stats.by_proto(since - days * 86400, since)
+    this_month, last_month = month_start(now), month_start(now, 1)
+    # Показатель «Трафик» — всегда с начала месяца, и сравнение — с теми же
+    # числами прошлого месяца (а не с «прошлыми 30 днями»).
+    mtd = sum(c.stats.by_proto(this_month).values())
+    mtd_prev = sum(c.stats.by_proto(last_month, min(this_month, last_month + int(now) - this_month)).values())
+    if rng == "m":
+        since = this_month
+        days = int((now + MSK) // 86400 - (this_month + MSK) // 86400) + 1
+        period, rng_key = "с начала месяца", "mtd"
+    else:
+        days = int(rng)
+        since = int(now) - days * 86400
+        period, rng_key = f"за {days} дн.", ("all" if days == 90 else "month")
+    cur = c.stats.by_proto(since)
+    series = c.stats.daily(days, shift=MSK)
+    if rng == "m":
+        # Месяц рисуем целиком: дни впереди пустые — видно, какая часть месяца прошла.
+        t = time.gmtime(now + MSK)
+        left = calendar.monthrange(t.tm_year, t.tm_mon)[1] - days
+        series += [(series[-1][0] + 86400 * k, {}) for k in range(1, left + 1)]
     ppl = people(c)
     live = [p for p in ppl if p["live"]]
     history = list(st["history"] or [])
@@ -158,9 +205,9 @@ def overview(c: Ctx) -> tuple[str, str, str]:
     lived = [p["lived"] for p in periods[1:] if p["lived"] and p["end"] and now - p["end"] < 30 * 86400]
     started = c.stats.started()
 
-    rng_key = "all" if days == 90 else "month"
-    top = sorted(ppl, key=lambda p: -p[rng_key])
-    top_items = [(p["name"], p["href"], p[rng_key], p["protos"][0]) for p in top if p[rng_key]][:7]
+    top = sorted(ppl, key=lambda p: -p.get(rng_key, 0))
+    top_items = [(p["name"], p["href"], p[rng_key], p["protos"][0]) for p in top if p.get(rng_key)][:7]
+    top_title = {"mtd": "с начала месяца", "month": "за 30 дн.", "all": "за всё время"}[rng_key]
 
     out = [c.note, head("Обзор", f"Данные обновляются каждые 5 минут · последний снимок {ago(snap.get('collected'), now)}",
                         f'<a class="btn primary" href="/people/new">{icon("plus")}Выдать ключ</a>')]
@@ -169,10 +216,12 @@ def overview(c: Ctx) -> tuple[str, str, str]:
     out.append(kpi("Онлайн сейчас", f"{len(live)}<span class='muted' style='font-size:16px'> / {len(ppl)}</span>",
                    f"ключей {sum(1 for p in live if p['kind'] == 'key')} · AmneziaWG "
                    f"{sum(1 for p in live if p['kind'] == 'awg')}", "people"))
-    out.append(kpi(f"Трафик за {days} дн.", size(sum(cur.values())),
-                   change(sum(cur.values()), sum(prev.values())) + f"<span>к прошлым {days} дн.</span>", "pulse"))
+    # Сравнивать можно, только если в прошлом месяце учёт уже шёл с первого числа.
+    versus = (change(mtd, mtd_prev) + "<span>к тем же числам прошлого месяца</span>" if started <= last_month
+              else f"<span>сравнить пока не с чем: учёт идёт с {day(started)}</span>")
+    out.append(kpi("Трафик с начала месяца", size(mtd), versus, "pulse"))
     out.append(kpi("Текущий адрес", f"<span style='font-size:19px'>{esc(st['ipv4'] or '—')}</span>",
-                   f"{esc(st['zone'] or '')} · живёт {span(now - history[0]['ts']) if history else '—'}", "globe"))
+                   lives(now - history[0]["ts"] if history else None, st["zone"]), "globe"))
     out.append(kpi("Смен адреса за 30 дней", str(len(rot30)),
                    f"адрес живёт в среднем {span(sum(lived) / len(lived)) if lived else '—'}", "refresh"))
     out.append("</div>")
@@ -180,15 +229,15 @@ def overview(c: Ctx) -> tuple[str, str, str]:
     out.append('<div class="grid g21 sec">')
     out.append(f'<div class="card"><div class="card-head"><div><h2>Трафик по дням</h2>'
                f'<p class="sub">по протоколам · время московское</p></div>'
-               f'{seg([("7", "/?d=7", "7 дн"), ("30", "/?d=30", "30 дн"), ("90", "/?d=90", "90 дн")], rng)}</div>'
-               f'{legend()}{stacked_bars(c.stats.daily(days, shift=MSK))}</div>')
-    out.append(f'<div class="card"><h2>По протоколам</h2><p class="sub">доля трафика за {days} дн.</p>'
+               f'{seg([("m", "/", "Месяц"), ("7", "/?d=7", "7 дн"), ("30", "/?d=30", "30 дн"), ("90", "/?d=90", "90 дн")], rng)}</div>'
+               f'{legend()}{stacked_bars(series, upto=now)}</div>')
+    out.append(f'<div class="card"><h2>По протоколам</h2><p class="sub">доля трафика {period}</p>'
                f'{stat_row([("Всего", size(sum(cur.values())))])}{share(cur)}</div>')
     out.append("</div>")
 
     out.append('<div class="grid g2 sec">')
     out.append(f'<div class="card"><div class="card-head"><div><h2>Больше всех</h2>'
-               f'<p class="sub">трафик за {"30 дн" if days < 90 else "всё время"}</p></div>'
+               f'<p class="sub">трафик {top_title}</p></div>'
                f'<a class="btn sm ghost" href="/people">Все →</a></div>{bar_list(top_items, "трафика пока не было")}</div>')
     out.append(f'<div class="card"><div class="card-head"><div><h2>Скорость за сутки</h2>'
                f'<p class="sub">весь трафик через сервер</p></div>'
@@ -201,6 +250,12 @@ def overview(c: Ctx) -> tuple[str, str, str]:
                f'<a class="btn sm ghost" href="/health#events">Все →</a></div>{feed(events)}</div>')
     out.append(f'<p class="muted small sec">Учёт трафика ведётся с {when(started)}.</p>')
     return "Обзор", "/", "".join(out)
+
+
+def lives(seconds: float | None, zone: str | None) -> str:
+    """Сколько живёт текущий адрес — выделено: по этому числу судят, давно ли не блокировали."""
+    text = f"живёт {span(seconds)}" if seconds is not None else "срок неизвестен"
+    return f'<span class="badge hl">{esc(text)}</span><span>{esc(zone or "")}</span>'
 
 
 def speed_block(c: Ctx, hours: int, height: int = 170) -> str:
@@ -375,24 +430,32 @@ def people_order_page(c: Ctx, ppl: list[dict], order: list[str]) -> tuple[str, s
     rows = []
     for i, p in enumerate(ppl):
         sub = "ключ" if p["kind"] == "key" else "AmneziaWG"
-        rows.append(f'<label class="row r2 ord"><input type="hidden" name="id_{i}" value="{esc(person_id(p))}">'
+        rows.append(f'<div class="row ord"><button type="button" class="grip" aria-label="Перетащить: '
+                    f'{esc(p["name"])}. Стрелки вверх и вниз — передвинуть">{icon("grip")}</button>'
+                    f'<input type="hidden" name="id_{i}" value="{esc(person_id(p))}">'
                     f'<div class="who">{avatar(p["name"], p["protos"][0])}<div><b>{esc(p["name"])}</b>'
                     f'<span>{sub} · {size(p["month"])} за 30 дней</span></div></div>'
                     f'<div class="r"><input class="pos" type="number" name="pos_{i}" value="{i + 1}" min="1" '
-                    f'max="999" inputmode="numeric" aria-label="Место в списке"></div></label>')
+                    f'max="999" inputmode="numeric" aria-label="Место в списке: {esc(p["name"])}"></div></div>')
     own = state_get(c.state, "people_sort", "") == "custom"
     default = (button("people.sort", "Открывать по активности", c.csrf, {"mode": "act"}, "btn sm") if own else
                button("people.sort", "Открывать в своём порядке", c.csrf, {"mode": "own"}, "btn sm") if order else "")
-    out = [c.note, head("Порядок людей", "Поставьте каждому номер — список выстроится по номерам",
+    out = [c.note, head("Порядок людей", "Расставьте людей так, как вам удобно",
+                        '<button class="btn primary" form="order-form">Сохранить порядок</button>',
                         back=("/people", "Люди")),
-           f'<form method="post" action="/do"><input type="hidden" name="csrf" value="{esc(c.csrf)}">'
+           f'<form method="post" action="/do" id="order-form"><input type="hidden" name="csrf" value="{esc(c.csrf)}">'
            f'<input type="hidden" name="action" value="people.order">'
-           f'<p class="muted small">Чтобы поднять человека, дайте ему номер меньше. Номера могут повторяться и идти '
-           f'с пропусками: при одинаковых сохранится нынешний порядок. Новые люди появляются в конце.</p>'
-           f'<div class="list">{"".join(rows)}</div>'
+           f'<p class="muted small only-js">Перетащите строку за значок слева — мышью или пальцем. С клавиатуры: '
+           f'выберите значок и нажимайте стрелки вверх и вниз. Номера справа пересчитаются сами. '
+           f'Новые люди появляются в конце.</p>'
+           f'<p class="muted small no-js">Поставьте каждому номер: чтобы поднять человека, дайте номер меньше. '
+           f'При одинаковых номерах сохранится нынешний порядок. Новые люди появляются в конце.</p>'
+           f'<p class="flash warn" id="order-note" hidden>Порядок изменён — нажмите «Сохранить порядок».</p>'
+           f'<div class="list" id="order">{"".join(rows)}</div>'
            f'<div class="actions" style="margin-top:14px"><button class="btn primary">Сохранить порядок</button>'
            f'<a class="btn" href="/people">Отмена</a></div></form>',
-           f'<div class="actions" style="margin-top:10px">{default}</div>' if default else ""]
+           f'<div class="actions" style="margin-top:10px">{default}</div>' if default else "",
+           f"<script>{ORDER_JS}</script>"]
     return "Порядок людей", "/people", "".join(out)
 
 
@@ -647,7 +710,7 @@ def addresses(c: Ctx) -> tuple[str, str, str]:
     out.append('<div class="grid g4">')
     cur = rows[0] if rows else None
     out.append(kpi("Текущий адрес", f"<span style='font-size:19px'>{esc(st['ipv4'] or '—')}</span>",
-                   f"{esc(st['zone'] or '')} · живёт {span(cur['lived']) if cur else '—'}", "globe"))
+                   lives(cur["lived"] if cur else None, st["zone"]), "globe"))
     out.append(kpi(f"Блокировок за {period}", str(len(blocked)),
                    f"ещё {len(manual)} смен вручную · автоматика {'на паузе' if st['paused'] else 'работает'}", "alert"))
     out.append(kpi("Адрес живёт до блокировки", span(sum(lived) / len(lived)) if lived else "—",
@@ -922,20 +985,14 @@ def health(c: Ctx) -> tuple[str, str, str]:
     out.append(f'<div class="card sec"><h2>Подключено людей</h2><p class="sub">за сутки · ключи и AmneziaWG вместе</p>'
                f'{online_block(c, 24)}</div>')
 
-    # Проверки двух родов. «Отвечает ли служба» — да или нет: зелёная галочка
-    # или красная тревога. А память, диск, нагрузка, приоритеты — показатели:
-    # это не сбой, поэтому нейтральный значок, а не оранжевый, как было.
-    good = ("ok", "отвечает", "работает", "свежие")
-    measures = ("память", "диск", "нагрузка", "приоритеты", "своп")
-
     def check_row(k: str, v: str) -> str:
-        title = CHECK_TITLES.get(k, k)
-        if k in measures:
+        title, state = CHECK_TITLES.get(k, k), check_state(k, v)
+        if state == "info":
             return (f'<div class="ev"><span class="ic">{icon("pulse")}</span><p>{esc(title)}</p>'
                     f'<time>{esc(v)}</time></div>')
-        ok = v in good
-        return (f'<div class="ev"><span class="ic {"ok" if ok else "bad"}">{icon("check" if ok else "alert")}</span>'
-                f'<p>{esc(title)}</p><time>{badge(v, "ok" if ok else "bad")}</time></div>')
+        tone, ic = {"ok": ("ok", "check"), "fixed": ("ok", "refresh"), "bad": ("bad", "alert")}[state]
+        return (f'<div class="ev"><span class="ic {tone}">{icon(ic)}</span><p>{esc(title)}</p>'
+                f'<time>{badge(v, tone)}</time></div>')
     checks = "".join(check_row(k, str(v)) for k, v in report.items()) or '<div class="empty">нет данных</div>'
     out.append(f'<div class="grid g2 sec"><div class="card"><h2>Проверки сторожа здоровья</h2>'
                f'<p class="sub">раз в минуту · упавшее поднимается само</p>{checks}</div>'

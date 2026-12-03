@@ -81,6 +81,8 @@ _ICONS = {
     "jobs": '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4'
             'M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>',
     "route": '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+    "grip": '<circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/>'
+            '<circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     "back": '<path d="M15 18l-6-6 6-6"/>',
@@ -124,6 +126,7 @@ CSS = """
  --p-vless:#338ced;--p-hy2:#00a888;--p-awg:#e76624;--viz-grid:#232831;--viz-axis:#3a414d;
  --shadow:none;}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",
  Inter,Roboto,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
@@ -331,7 +334,15 @@ a.row:hover{background:var(--surface-2)}
 .more{grid-column:1/-1;font-size:13px}.more summary{cursor:pointer;color:var(--ink-3);width:max-content}
 .more summary:hover{color:var(--ink)}.more .kv{margin-top:10px;font-size:13px}
 .i.xs{width:12px;height:12px}
-.row.ord{cursor:text}
+.badge.hl{color:var(--accent);background:var(--accent-soft);font-size:13px;font-weight:650;padding:3px 10px}
+.row.ord{grid-template-columns:36px minmax(0,1fr) auto;align-items:center;background:var(--surface)}
+.grip{display:none;border:0;background:transparent;color:var(--ink-3);padding:8px 6px;border-radius:8px;cursor:grab;
+ touch-action:none}
+.grip:hover,.grip:focus-visible{background:var(--surface-2);color:var(--ink)}
+.js .grip{display:grid;place-items:center}
+.row.ord.drag{position:relative;z-index:3;box-shadow:0 8px 24px rgba(16,24,40,.18);border-radius:10px}
+.row.ord.drag .grip{cursor:grabbing}
+.only-js{display:none}.js .only-js{display:block}.js .no-js{display:none}
 .pos{font:inherit;width:72px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--surface);
  color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
 .toolbar .seg+.seg{margin-right:auto}
@@ -395,6 +406,16 @@ a.row:hover{background:var(--surface-2)}
  border-radius:12px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);margin:18px 0 6px}
 .login .btn{width:100%;justify-content:center;padding:12px}
 .err{color:var(--bad);font-size:13px;min-height:20px;margin-bottom:8px}
+/* Код входа: без скрипта — обычное поле; со скриптом — шесть ячеек по три, поле невидимо лежит поверх */
+.otp{position:relative;margin:18px 0 6px}.otp input{margin:0}
+.cells{display:none}
+.js .otp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;letter-spacing:0}
+.js .cells{display:flex;align-items:center;justify-content:center;gap:6px}
+.cells i{width:38px;height:52px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);
+ display:grid;place-items:center;font-size:24px;font-weight:650;font-style:normal;line-height:1;color:var(--ink);
+ font-variant-numeric:tabular-nums}
+.cells i.cur{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.cells b{width:12px;height:2px;border-radius:2px;background:var(--ink-3);margin:0 3px;font-size:0}
 
 /* Телефон */
 @media (max-width:900px){
@@ -426,6 +447,7 @@ a.row:hover{background:var(--surface-2)}
  .toolbar{flex-direction:column;align-items:stretch}.toolbar .search{min-width:0}
  .filters{flex-direction:column;align-items:stretch}.filters .search{min-width:0}
  .row.r4,.row.r2{grid-template-columns:minmax(0,1fr) auto}
+ .row.ord{grid-template-columns:36px minmax(0,1fr) auto}
  .tabs a span{font-size:10px}
  .head .actions{width:100%}
  .head .actions .btn{flex:1;justify-content:center}
@@ -623,7 +645,8 @@ def table_view(headers: list[str], rows: list[list[str]], title: str = "Табл
             f'<thead><tr>{head_}</tr></thead><tbody>{body}</tbody></table></div></details>')
 
 
-def stacked_bars(series: list[tuple[int, dict[str, int]]], height: int = 180, table: bool = True) -> str:
+def stacked_bars(series: list[tuple[int, dict[str, int]]], height: int = 180, table: bool = True,
+                 upto: float | None = None) -> str:
     """Столбики по дням, сложенные по протоколам. Один ряд — тоже сюда."""
     if not series or not any(sum(v.values()) for _, v in series):
         return '<div class="empty">трафика за этот период не было</div>'
@@ -644,7 +667,8 @@ def stacked_bars(series: list[tuple[int, dict[str, int]]], height: int = 180, ta
         pct = total / top * 100
         cols.append(f'<div class="vc" tabindex="0" style="--v:{pct:.2f}%"><div class="vb" style="height:{pct:.2f}%">'
                     f'{segs}</div>{tip}</div></div>')
-        rows.append([day(d)] + [size(values.get(p, 0)) for p in used] + ([size(total)] if len(used) > 1 else []))
+        if upto is None or d <= upto:                  # дни, которые ещё не наступили, в таблице не нужны
+            rows.append([day(d)] + [size(values.get(p, 0)) for p in used] + ([size(total)] if len(used) > 1 else []))
     out = (f'<div class="viz"><div class="viz-plot" style="--h:{height}px">{_grid(top, axis)}'
            f'<div class="viz-cols">{"".join(cols)}</div></div>'
            + _x_axis([day(d) if i in marks else "" for i, (d, _) in enumerate(series)]) + "</div>")
@@ -736,17 +760,20 @@ def share(parts: dict[str, int]) -> str:
 
 
 def bar_list(items: list[tuple[str, str, int, str]], empty: str = "пока пусто") -> str:
-    """[(подпись, ссылка, значение, протокол)] — рейтинг по трафику. Полоски
-    одного цвета: длина уже говорит «больше — меньше», а протокол — подписью."""
+    """[(подпись, ссылка, значение, протокол)] — рейтинг по трафику. Цвет
+    полоски — протокол человека (так попросил владелец: сразу видно, кто на
+    чём сидит); легенда сверху называет цвета, сам протокол подписан у имени."""
     if not items:
         return f'<div class="empty">{esc(empty)}</div>'
     top = max(v for _, _, v, _ in items) or 1
     rows = []
     for label, href, v, proto in items:
+        color = f' style="width:{max(v / top * 100, 1):.1f}%;background:{PROTO_COLOR[proto]}"' if proto in PROTO_COLOR \
+            else f' style="width:{max(v / top * 100, 1):.1f}%"'
         rows.append(f'<a class="bl" href="{href}"><span>{esc(label)}<small>{PROTO_NAME.get(proto, "")}</small></span>'
-                    f'<b class="num">{size(v)}</b>'
-                    f'<div class="meter"><i style="width:{max(v / top * 100, 1):.1f}%"></i></div></a>')
-    return '<div class="bars-list">' + "".join(rows) + "</div>"
+                    f'<b class="num">{size(v)}</b><div class="meter"><i{color}></i></div></a>')
+    used = [p for p in PROTO_ORDER if any(proto == p for _, _, _, proto in items)]
+    return (legend(used) if len(used) > 1 else "") + '<div class="bars-list">' + "".join(rows) + "</div>"
 
 
 # Чем кончился адрес: (подпись, класс). Цвет — состояние, поэтому всегда с подписью.
@@ -775,3 +802,43 @@ def timeline(periods: list[dict], start: float, now: float, end: float) -> str:
         segs.append(f'<div style="flex:{(end - now) / total:.4f}"></div>')
     keys = "".join(f'<span><i class="sw {k}"></i>{t}</span>' for k, t in END_TITLES.items())
     return f'<div class="tl-strip">{"".join(segs)}</div><div class="legend status">{keys}</div>'
+
+
+# --- Скрипты ------------------------------------------------------------------
+#
+# Их в админке два, оба крошечные, и каждый разрешён в CSP по хешу только на
+# своей странице (rotator/admin.py): на остальных страницах скриптов нет вовсе.
+# Без скрипта обе страницы работают: вход — кнопкой, порядок — номерами.
+
+# Вход: шесть ячеек «три — три» поверх настоящего поля и отправка после шестой цифры.
+LOGIN_JS = r"""(function(){var i=document.getElementById('code'),c=document.querySelectorAll('.cells i');
+document.documentElement.className='js';
+function draw(){var d=i.value.replace(/\D/g,'').slice(0,6);
+for(var k=0;k<6;k++){c[k].textContent=d.charAt(k);
+c[k].className=(document.activeElement===i&&k===Math.min(d.length,5))?'cur':''}
+return d}
+i.addEventListener('input',function(){if(draw().length===6){i.readOnly=true;i.form.submit()}});
+i.addEventListener('focus',draw);i.addEventListener('blur',draw);draw()})();"""
+
+# Порядок людей: перетаскивание строки за значок (мышью и пальцем — Pointer
+# Events), стрелки вверх и вниз с клавиатуры. Номера в полях пересчитываются
+# сами; сохраняет по-прежнему кнопка.
+ORDER_JS = r"""(function(){var list=document.getElementById('order');if(!list)return;
+document.documentElement.className='js';var drag=null;
+function rows(){return Array.prototype.slice.call(list.querySelectorAll('.ord'))}
+function renumber(){rows().forEach(function(r,n){r.querySelector('.pos').value=n+1});
+var note=document.getElementById('order-note');if(note)note.hidden=false}
+list.addEventListener('pointerdown',function(e){var h=e.target.closest('.grip');if(!h)return;
+drag=h.closest('.ord');drag.classList.add('drag');h.setPointerCapture(e.pointerId);e.preventDefault()});
+list.addEventListener('pointermove',function(e){if(!drag)return;var y=e.clientY,rs=rows();
+for(var n=0;n<rs.length;n++){var r=rs[n];if(r===drag)continue;
+var b=r.getBoundingClientRect(),mid=b.top+b.height/2,pos=r.compareDocumentPosition(drag);
+if(y<mid&&(pos&4)){list.insertBefore(drag,r);break}
+if(y>mid&&(pos&2)){list.insertBefore(drag,r.nextSibling)}}
+if(y<70)window.scrollBy(0,-14);else if(y>window.innerHeight-70)window.scrollBy(0,14)});
+function drop(){if(!drag)return;drag.classList.remove('drag');drag=null;renumber()}
+list.addEventListener('pointerup',drop);list.addEventListener('pointercancel',drop);
+list.addEventListener('keydown',function(e){var h=e.target.closest('.grip');if(!h)return;var r=h.closest('.ord');
+if(e.key==='ArrowUp'&&r.previousElementSibling)list.insertBefore(r,r.previousElementSibling);
+else if(e.key==='ArrowDown'&&r.nextElementSibling)list.insertBefore(r.nextElementSibling,r);
+else return;e.preventDefault();renumber();h.focus()})})();"""
