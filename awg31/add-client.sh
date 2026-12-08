@@ -63,6 +63,12 @@ mkdir -p "$DIR/clients"
   echo "PrivateKey = $CLI_KEY"
   echo "Address = $CLIENT_IP/32"
   echo "DNS = 172.29.172.254"
+  # MTU задаём явно. Без него каждое приложение берёт своё: телефон 1280,
+  # Keenetic 1324, а AmneziaWG для Windows и macOS — 1420. Обфускация 3.1
+  # (S4, ContentPaddingAddition до 64 байт, RandomTrailers) раздувает пакет, и
+  # при 1420 он больше 1500: рукопожатие проходит, а страницы виснут — так
+  # ноутбуки и не работали. 1280 — то, на чём уже работают телефоны.
+  echo "MTU = 1280"
   cat "$DIR/obfuscation.conf"
   echo
   echo "[Peer]"
